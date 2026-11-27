@@ -1417,7 +1417,9 @@ function verdict(score, max) {
 }
 
 function App() {
-  const [tab, setTab] = useState("respond");
+  const [tab, setTab] = usePersisted("kitTab", "home");
+  const [profile, setProfile] = usePersisted("kitProfile", { name: "", role: "", level: "", location: "", cv: "" });
+  const setProf = (k, v) => setProfile((p) => ({ ...p, [k]: v }));
   const [signals, setSignals] = useState({});
   const [name, setName] = useState("");
   const [yourName, setYourName] = useState("");
@@ -1881,7 +1883,6 @@ function App() {
     setRespClientName(c.name);
     setConvo(c.convo || []);
     setAiDrafts([]);
-    setTab("respond");
   };
   const updateClientNotes = (k, notes) => setMemory((m) => ({ ...m, clients: { ...m.clients, [k]: { ...m.clients[k], notes, updatedAt: Date.now() } } }));
   const deleteClient = (k) => setMemory((m) => { const c = { ...m.clients }; delete c[k]; return { ...m, clients: c }; });
@@ -2364,22 +2365,19 @@ function App() {
       <div style={{ maxWidth: tab === "grammar" ? 1480 : 1080, margin: "0 auto", padding: "40px 20px 80px", transition: "max-width 0.2s" }}>
         <header style={{ borderBottom: `2px solid ${BRASS}`, paddingBottom: 20, marginBottom: 28 }}>
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-            <h1 style={{ color: PAPER, fontSize: 28, margin: 0, letterSpacing: 0.3 }}>Lead Desk</h1>
-            <span style={{ color: BRASS, fontFamily: "'Courier New', monospace", fontSize: 12, letterSpacing: 1.5, textTransform: "uppercase" }}>resume writing · outreach · content</span>
+            <h1 style={{ color: PAPER, fontSize: 28, margin: 0, letterSpacing: 0.3 }}>Desk Assistance</h1>
+            <span style={{ color: BRASS, fontFamily: "'Courier New', monospace", fontSize: 12, letterSpacing: 1.5, textTransform: "uppercase" }}>the job seeker's kit</span>
           </div>
-          <p style={{ color: "#9AA3B0", fontFamily: "'Courier New', monospace", fontSize: 13, marginTop: 8 }}>Lead screening, proposals, client replies, and LinkedIn content in one place.</p>
+          <p style={{ color: "#9AA3B0", fontFamily: "'Courier New', monospace", fontSize: 13, marginTop: 8 }}>Everything you need to go from CV to job offer, in one place.</p>
         </header>
 
         <div style={{ display: "flex", gap: 4, overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
           {[
-            { id: "respond", label: "Respond to client" },
-            { id: "propose", label: "Build proposal" },
-            { id: "screen", label: "Check if real" },
-            { id: "posts", label: "Post generator" },
+            { id: "home", label: "Home" },
+            { id: "profile", label: "My profile" },
             { id: "review", label: "Resume reviewer" },
             { id: "grammar", label: "Document checker" },
-            { id: "ranking", label: "Ranking template" },
-            { id: "memory", label: "Memory" },
+            { id: "posts", label: "Post generator" },
           ].map((t) => (
             <button key={t.id} onClick={() => setTab(t.id)} style={{
               padding: "10px 18px", background: tab === t.id ? PAPER : "transparent", color: tab === t.id ? INK : "#9AA3B0",
@@ -2391,395 +2389,69 @@ function App() {
         </div>
 
         <div style={{ background: PAPER, borderRadius: "0 8px 8px 8px", padding: 28, color: INK }}>
-          {tab === "screen" && (
+          {tab === "home" && (() => {
+            const ready = !!(profile.cv || "").trim();
+            const steps = [
+              { n: 1, stage: "Prepare", title: "Resume reviewer", desc: "Score your CV and get rewrite suggestions.", go: "review" },
+              { n: 2, stage: "Tailor", title: "Job match", desc: "Paste a job ad: match score, missing keywords, tailored CV." },
+              { n: 3, stage: "Apply", title: "Cover letter writer", desc: "A letter built from your CV and the job ad." },
+              { n: 3, stage: "Apply", title: "Application email", desc: "Subject line and short email to send your application." },
+              { n: 4, stage: "Proofread", title: "Document checker", desc: "Catch typos and formatting in your Word files.", go: "grammar" },
+              { n: 5, stage: "Get seen", title: "Post generator", desc: "LinkedIn posts and a weekly posting plan.", go: "posts" },
+              { n: 6, stage: "Track", title: "Application tracker", desc: "Applied, interview, offer, rejected, all in one list." },
+              { n: 7, stage: "Interview", title: "Interview prep", desc: "Likely questions from the job ad, with practice answers." },
+              { n: 8, stage: "Follow up", title: "Follow-up writer", desc: "Thank-you and check-in emails, at the right time." },
+            ];
+            return (
+              <div>
+                <h2 style={{ marginTop: 0, fontSize: 22 }}>{profile.name ? `Welcome back, ${profile.name.split(" ")[0]}` : "Welcome to your job seeker's kit"}</h2>
+                <div style={{ background: ready ? "#EEF5EF" : "#FBF3E4", border: `1px solid ${ready ? SAFE : BRASS}`, borderRadius: 6, padding: "12px 16px", marginBottom: 20, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 14 }}>{ready ? `Profile ready${profile.role ? ` · targeting ${profile.role}` : ""}. Every tool uses your CV.` : "Start here: add your CV once and every tool will use it."}</span>
+                  <button onClick={() => setTab("profile")} style={{ padding: "8px 14px", background: INK, color: PAPER, border: "none", borderRadius: 6, cursor: "pointer", fontFamily: "'Courier New', monospace", fontSize: 12 }}>{ready ? "Edit profile" : "Set up profile"}</button>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 12 }}>
+                  {steps.map((st) => (
+                    <div key={st.title} onClick={() => st.go && setTab(st.go)} style={{ background: "#fff", border: "1px solid #D8D0BC", borderRadius: 6, padding: "14px 16px", cursor: st.go ? "pointer" : "default", opacity: st.go ? 1 : 0.7 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontFamily: "'Courier New', monospace", fontSize: 11, color: BRASS, letterSpacing: 0.8, textTransform: "uppercase", marginBottom: 6 }}>
+                        <span>{st.n} · {st.stage}</span>
+                        <span style={{ color: st.go ? SAFE : "#8A8272" }}>{st.go ? "Open →" : "Coming soon"}</span>
+                      </div>
+                      <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>{st.title}</div>
+                      <div style={{ fontSize: 13, color: "#5A5142", lineHeight: 1.5 }}>{st.desc}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
+          {tab === "profile" && (
             <div>
               <p style={{ fontSize: 13, color: "#5A5142", marginTop: 0, marginBottom: 18, fontFamily: "'Courier New', monospace" }}>
-                Pick the option that best matches what you see on their LinkedIn request.
+                Fill this in once. The kit's tools reuse it so you never retype your CV. It is saved in this browser.
               </p>
-              <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-                {SIGNALS.map((f) => (
-                  <div key={f.id}>
-                    <label style={labelStyle}>{f.label.toUpperCase()}</label>
-                    <select value={signals[f.id] || ""} onChange={(e) => setSignals((s) => ({ ...s, [f.id]: e.target.value }))} style={selectStyle}>
-                      <option value="" disabled>Select...</option>
-                      {f.options.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
-                    </select>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14, marginBottom: 14 }}>
+                {[["name", "FULL NAME", "e.g. Jane Doe"], ["role", "TARGET ROLE", "e.g. Senior Accountant"], ["level", "EXPERIENCE LEVEL", "e.g. 5 years, mid-level"], ["location", "LOCATION / REMOTE", "e.g. Lagos or remote"]].map(([k, l, ph]) => (
+                  <div key={k}>
+                    <label style={labelStyle}>{l}</label>
+                    <input value={profile[k] || ""} onChange={(e) => setProf(k, e.target.value)} placeholder={ph} style={selectStyle} />
                   </div>
                 ))}
               </div>
-              <div style={{ marginTop: 22, padding: "16px 18px", borderRadius: 6, background: INK, display: "flex", alignItems: "center", gap: 12 }}>
-                <span style={{ color: v.color, fontSize: 20, fontWeight: 700 }}>{v.glyph}</span>
-                <div>
-                  <div style={{ color: v.color, fontWeight: 700, fontFamily: "'Courier New', monospace", fontSize: 13 }}>
-                    {answeredAll ? v.text : "Answer all fields for a verdict"}
-                  </div>
-                  {answeredAll && <div style={{ color: "#9AA3B0", fontSize: 12, fontFamily: "'Courier New', monospace" }}>{score} of {maxScore} risk points</div>}
-                </div>
+              <label style={labelStyle}>YOUR CV (PASTE TEXT OR UPLOAD .DOCX / .TXT)</label>
+              <input type="file" accept=".docx,.txt" onChange={async (e) => {
+                const f = e.target.files && e.target.files[0]; if (!f) return;
+                try {
+                  if (f.name.toLowerCase().endsWith(".docx")) { const r = await mammoth.extractRawText({ arrayBuffer: await f.arrayBuffer() }); setProf("cv", r.value.trim()); }
+                  else setProf("cv", (await f.text()).trim());
+                } catch (err) { alert("Could not read that file. Try pasting the text instead."); }
+                e.target.value = "";
+              }} style={{ marginBottom: 8, fontSize: 13, display: "block" }} />
+              <textarea value={profile.cv || ""} onChange={(e) => setProf("cv", e.target.value)} placeholder="Paste your CV here..." rows={14} style={{ ...selectStyle, fontFamily: "Georgia, serif", lineHeight: 1.5, resize: "vertical" }} />
+              <div style={{ display: "flex", gap: 10, marginTop: 12, alignItems: "center", flexWrap: "wrap" }}>
+                <button onClick={() => setTab("home")} style={{ padding: "10px 18px", background: INK, color: PAPER, border: "none", borderRadius: 6, cursor: "pointer", fontFamily: "'Courier New', monospace", fontSize: 13 }}>Done</button>
+                <span style={{ fontSize: 12, color: "#8A8272" }}>{(profile.cv || "").trim().split(/\s+/).filter(Boolean).length} words · saves automatically</span>
               </div>
-              <p style={{ fontSize: 12, color: "#8A8272", marginTop: 14 }}>
-                On its own, a blank goals field plus a thin profile is usually enough reason to send one clarifying question before writing a full proposal.
-              </p>
-            </div>
-          )}
-
-          {tab === "propose" && (
-            <div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 14, marginBottom: 20 }}>
-                <div>
-                  <label style={labelStyle}>THEIR FIRST NAME (OPTIONAL)</label>
-                  <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Priya" style={selectStyle} />
-                </div>
-                <div>
-                  <label style={labelStyle}>YOUR NAME</label>
-                  <input value={yourName} onChange={(e) => setYourName(e.target.value)} placeholder="e.g. Erika" style={selectStyle} />
-                </div>
-                <div>
-                  <label style={labelStyle}>WHERE ARE YOU IN YOUR CAREER?</label>
-                  <select value={level} onChange={(e) => setLevel(e.target.value)} style={selectStyle}>
-                    {Object.entries(LEVEL_MAP).map(([k, lbl]) => <option key={k} value={k}>{lbl}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label style={labelStyle}>WHAT TYPE OF RESUME?</label>
-                  <select value={resumeType} onChange={(e) => setResumeType(e.target.value)} style={selectStyle}>
-                    <option value="traditional">Traditional resume</option>
-                    <option value="linkedin">LinkedIn profile</option>
-                    <option value="both">Both</option>
-                  </select>
-                </div>
-                <div>
-                  <label style={labelStyle}>WHAT STAGE?</label>
-                  <select value={stage} onChange={(e) => setStage(e.target.value)} style={selectStyle}>
-                    <option value="new">Starting from scratch</option>
-                    <option value="revision">Revising an existing resume</option>
-                    <option value="review">Just wants a review</option>
-                  </select>
-                </div>
-                <div>
-                  <label style={labelStyle}>INDUSTRY (TYPE FREELY)</label>
-                  <input value={industry} onChange={(e) => setIndustry(e.target.value)} placeholder="e.g. sales, marketing, PR" style={selectStyle} />
-                </div>
-              </div>
-
-              <div style={{ position: "relative" }}>
-                <div style={{ background: "#fff", border: "1px solid #D8D0BC", borderRadius: 6, padding: "18px 18px 16px", whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.6, color: INK }}>
-                  <div style={{ marginBottom: 10, color: "#8A8272", fontFamily: "'Courier New', monospace", fontSize: 11 }}>DRAFT</div>
-                  {proposal}
-                </div>
-                <button onClick={copyProposal} style={{
-                  marginTop: 12, padding: "9px 16px", background: copied ? SAFE : INK, color: PAPER, border: "none",
-                  borderRadius: 6, fontFamily: "'Courier New', monospace", fontSize: 13, cursor: "pointer",
-                }}>{copied ? "Copied" : "Copy draft"}</button>
-                <button onClick={() => setVariantSeed((s) => s + 1)} style={{
-                  marginTop: 12, marginLeft: 10, padding: "9px 16px", background: "transparent", color: INK,
-                  border: `1px solid ${INK}`, borderRadius: 6, fontFamily: "'Courier New', monospace", fontSize: 13, cursor: "pointer",
-                }}>Try different wording</button>
-              </div>
-            </div>
-          )}
-
-          {tab === "respond" && (
-            <div>
-              <p style={{ fontSize: 13, color: "#5A5142", marginTop: 0, marginBottom: 18, fontFamily: "'Courier New', monospace" }}>
-                Pulled from your own past client messages — pick what's happening, fill in the specifics.
-              </p>
-
-              {aiMode && (
-                <div style={{
-                  display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-end",
-                  padding: "12px 14px", marginBottom: 18, borderRadius: 8,
-                  background: "#F0EAD8", border: "1px solid #D8D0BC",
-                }}>
-                  <div>
-                    <label style={labelStyle}>TONE</label>
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      {[
-                        { id: "default", label: "Default" },
-                        { id: "shorter", label: "Shorter" },
-                        { id: "warmer", label: "Warmer" },
-                        { id: "firmer", label: "Firmer" },
-                      ].map((t) => (
-                        <button key={t.id} onClick={() => setRespTone(t.id)} style={{
-                          padding: "6px 11px", borderRadius: 6, cursor: "pointer",
-                          fontFamily: "'Courier New', monospace", fontSize: 12,
-                          background: respTone === t.id ? INK : "transparent", color: respTone === t.id ? PAPER : INK,
-                          border: `1px solid ${INK}`,
-                        }}>{t.label}</button>
-                      ))}
-                    </div>
-                  </div>
-                  <div>
-                    <label style={labelStyle}>MODEL</label>
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      {[
-                        { id: "claude-sonnet-4-6", label: "Sonnet" },
-                        { id: "claude-haiku-4-5-20251001", label: "Haiku" },
-                      ].map((mo) => (
-                        <button key={mo.id} onClick={() => setRespModel(mo.id)} style={{
-                          padding: "6px 11px", borderRadius: 6, cursor: "pointer",
-                          fontFamily: "'Courier New', monospace", fontSize: 12,
-                          background: respModel === mo.id ? INK : "transparent", color: respModel === mo.id ? PAPER : INK,
-                          border: `1px solid ${INK}`,
-                        }}>{mo.label}</button>
-                      ))}
-                    </div>
-                  </div>
-                  <div>
-                    <label style={labelStyle}>OPTIONS</label>
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      {[
-                        { on: true, label: "3 options" },
-                        { on: false, label: "1 reply" },
-                      ].map((o) => (
-                        <button key={String(o.on)} onClick={() => setRespMulti(o.on)} style={{
-                          padding: "6px 11px", borderRadius: 6, cursor: "pointer",
-                          fontFamily: "'Courier New', monospace", fontSize: 12,
-                          background: respMulti === o.on ? INK : "transparent", color: respMulti === o.on ? PAPER : INK,
-                          border: `1px solid ${INK}`,
-                        }}>{o.label}</button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div style={{ marginBottom: 16 }}>
-                <label style={labelStyle}>{aiMode && convo.length ? "THEIR NEXT MESSAGE" : "PASTE THEIR MESSAGE"}</label>
-                <textarea
-                  value={pastedClientMsg}
-                  onChange={(e) => setPastedClientMsg(e.target.value)}
-                  placeholder={aiMode && convo.length ? "Paste what the client replied..." : "Paste exactly what the client said..."}
-                  style={{ ...selectStyle, minHeight: 90, fontFamily: "inherit", resize: "vertical" }}
-                />
-              </div>
-
-              <div style={{ display: "flex", gap: 10, marginBottom: 18 }}>
-                <button
-                  onClick={() => setAiMode(true)}
-                  style={{
-                    padding: "8px 14px", borderRadius: 6, cursor: "pointer",
-                    fontFamily: "'Courier New', monospace", fontSize: 12,
-                    background: aiMode ? INK : "transparent", color: aiMode ? PAPER : INK,
-                    border: `1px solid ${INK}`,
-                  }}
-                >
-                  AI-drafted reply
-                </button>
-                <button
-                  onClick={() => setAiMode(false)}
-                  style={{
-                    padding: "8px 14px", borderRadius: 6, cursor: "pointer",
-                    fontFamily: "'Courier New', monospace", fontSize: 12,
-                    background: !aiMode ? INK : "transparent", color: !aiMode ? PAPER : INK,
-                    border: `1px solid ${INK}`,
-                  }}
-                >
-                  Quick pick (fixed phrases)
-                </button>
-              </div>
-
-              {aiMode && (
-                <div style={{ marginBottom: 20 }}>
-                  {convo.length > 0 && (
-                    <div style={{ marginBottom: 18 }}>
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-                        <label style={labelStyle}>CONVERSATION</label>
-                        <button onClick={resetConvo} style={{
-                          padding: "4px 10px", background: "transparent", color: "#8A8272", cursor: "pointer",
-                          border: "1px solid #D8D0BC", borderRadius: 6, fontFamily: "'Courier New', monospace", fontSize: 11,
-                        }}>Reset</button>
-                      </div>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                        {convo.map((m, i) => (
-                          <div key={i} style={{ display: "flex", justifyContent: m.role === "me" ? "flex-end" : "flex-start" }}>
-                            <div style={{
-                              maxWidth: "80%", padding: "9px 12px", borderRadius: 10, whiteSpace: "pre-wrap",
-                              fontSize: 13.5, lineHeight: 1.5,
-                              background: m.role === "me" ? INK : "#fff",
-                              color: m.role === "me" ? PAPER : INK,
-                              border: m.role === "me" ? "none" : "1px solid #D8D0BC",
-                            }}>
-                              <div style={{ fontSize: 10, fontFamily: "'Courier New', monospace", opacity: 0.6, marginBottom: 3 }}>
-                                {m.role === "me" ? "YOU" : "CLIENT"}
-                              </div>
-                              {m.text}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div style={{ display: "flex", flexDirection: "column", gap: 14, marginBottom: 16 }}>
-                    <div>
-                      <label style={labelStyle}>THEIR NAME (OPTIONAL)</label>
-                      <input value={respClientName} onChange={(e) => setRespClientName(e.target.value)} placeholder="e.g. Simone" style={selectStyle} />
-                    </div>
-                    <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                      <div style={{ flex: 1, minWidth: 120 }}>
-                        <label style={labelStyle}>RESUME ONLY ($)</label>
-                        <input value={respP1} onChange={(e) => setRespP1(e.target.value)} style={selectStyle} />
-                      </div>
-                      <div style={{ flex: 1, minWidth: 120 }}>
-                        <label style={labelStyle}>+ LINKEDIN ($)</label>
-                        <input value={respP2} onChange={(e) => setRespP2(e.target.value)} style={selectStyle} />
-                      </div>
-                      <div style={{ flex: 1, minWidth: 120 }}>
-                        <label style={labelStyle}>COMPLETE ($)</label>
-                        <input value={respP3} onChange={(e) => setRespP3(e.target.value)} style={selectStyle} />
-                      </div>
-                    </div>
-                  </div>
-
-                  <button
-                    onClick={submitClientMsg}
-                    disabled={aiLoading}
-                    style={{
-                      padding: "9px 16px", background: INK, color: PAPER, border: "none", borderRadius: 6,
-                      fontFamily: "'Courier New', monospace", fontSize: 13, cursor: aiLoading ? "default" : "pointer",
-                      opacity: aiLoading ? 0.6 : 1, marginBottom: 16,
-                    }}
-                  >
-                    {aiLoading ? "Drafting..." : convo.length ? "Send their next message" : "Draft replies"}
-                  </button>
-
-                  {aiError && <p style={{ color: RISK, fontSize: 12, fontFamily: "'Courier New', monospace" }}>{aiError}</p>}
-
-                  {aiDrafts.length > 0 && (
-                    <div>
-                      {aiDetected && (
-                        <p style={{ fontSize: 12, color: "#5A5142", fontFamily: "'Courier New', monospace", marginBottom: 14 }}>
-                          Detected: <strong>{(SITUATIONS.find((s) => s.id === aiDetected) || {}).label || aiDetected}</strong>
-                          {aiReasoning ? ` — ${aiReasoning}` : ""}
-                        </p>
-                      )}
-                      <p style={{ fontSize: 11, color: "#8A8272", fontFamily: "'Courier New', monospace", marginBottom: 10 }}>
-                        Pick the one you'll send — it's copied and added to the conversation so the next reply keeps context.
-                      </p>
-                      {aiDrafts.map((d, i) => (
-                        <div key={i} style={{ position: "relative", marginBottom: 16 }}>
-                          <div style={{ background: "#fff", border: "1px solid #D8D0BC", borderRadius: 6, padding: "18px 18px 16px", whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.6, color: INK }}>
-                            <div style={{ marginBottom: 10, color: "#8A8272", fontFamily: "'Courier New', monospace", fontSize: 11 }}>OPTION {i + 1}</div>
-                            {d}
-                          </div>
-                          <button
-                            onClick={() => pickDraft(i)}
-                            style={{
-                              marginTop: 10, padding: "8px 14px", background: aiCopiedIdx === i ? SAFE : INK, color: PAPER,
-                              border: "none", borderRadius: 6, fontFamily: "'Courier New', monospace", fontSize: 13, cursor: "pointer",
-                            }}
-                          >
-                            {aiCopiedIdx === i ? "Copied & saved" : "Use this reply"}
-                          </button>
-                        </div>
-                      ))}
-                      <button
-                        onClick={regenerateDrafts}
-                        disabled={aiLoading}
-                        style={{
-                          padding: "8px 14px", background: "transparent", color: INK,
-                          border: `1px solid ${INK}`, borderRadius: 6, fontFamily: "'Courier New', monospace", fontSize: 12,
-                          cursor: aiLoading ? "default" : "pointer", opacity: aiLoading ? 0.6 : 1,
-                        }}
-                      >
-                        Regenerate options
-                      </button>
-                    </div>
-                  )}
-                  <p style={{ fontSize: 12, color: "#8A8272", marginTop: 14 }}>
-                    Drafted fresh in Erika's voice, with the whole conversation in mind — always read before sending.
-                  </p>
-                </div>
-              )}
-
-              {!aiMode && (
-              <div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 14, marginBottom: 20 }} data-marker="respond-quick-pick">
-                <div>
-                  <label style={labelStyle}>WHAT'S THE SITUATION?</label>
-                  <select value={respSituation} onChange={(e) => { setRespSituation(e.target.value); setRespSeed(0); }} style={selectStyle}>
-                    {SITUATIONS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-                  </select>
-                </div>
-
-                {respSituation !== "pricing" && respSituation !== "expedite" && (
-                  <div>
-                    <label style={labelStyle}>THEIR NAME (OPTIONAL)</label>
-                    <input value={respClientName} onChange={(e) => setRespClientName(e.target.value)} placeholder="e.g. Simone" style={selectStyle} />
-                  </div>
-                )}
-
-                {respSituation === "pricing" && (
-                  <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                    <div style={{ flex: 1, minWidth: 140 }}>
-                      <label style={labelStyle}>RESUME ONLY</label>
-                      <input value={respP1} onChange={(e) => setRespP1(e.target.value)} style={selectStyle} />
-                    </div>
-                    <div style={{ flex: 1, minWidth: 140 }}>
-                      <label style={labelStyle}>+ LINKEDIN</label>
-                      <input value={respP2} onChange={(e) => setRespP2(e.target.value)} style={selectStyle} />
-                    </div>
-                    <div style={{ flex: 1, minWidth: 140 }}>
-                      <label style={labelStyle}>+ COVER LETTER</label>
-                      <input value={respP3} onChange={(e) => setRespP3(e.target.value)} style={selectStyle} />
-                    </div>
-                  </div>
-                )}
-
-                {respSituation === "expedite" && (
-                  <div>
-                    <label style={labelStyle}>DELIVERY DAY</label>
-                    <input value={respDay} onChange={(e) => setRespDay(e.target.value)} placeholder="e.g. Wednesday, today" style={selectStyle} />
-                  </div>
-                )}
-              </div>
-
-              <div style={{ position: "relative" }}>
-                <div style={{ background: "#fff", border: "1px solid #D8D0BC", borderRadius: 6, padding: "18px 18px 16px", whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.6, color: INK }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10, color: "#8A8272", fontFamily: "'Courier New', monospace", fontSize: 11 }}>
-                    REPLY
-                  </div>
-                  {response}
-                </div>
-                <button
-                  onClick={copyResponse}
-                  style={{
-                    marginTop: 12,
-                    padding: "9px 16px",
-                    background: respCopied ? SAFE : INK,
-                    color: PAPER,
-                    border: "none",
-                    borderRadius: 6,
-                    fontFamily: "'Courier New', monospace",
-                    fontSize: 13,
-                    cursor: "pointer",
-                  }}
-                >
-                  {respCopied ? "Copied" : "Copy reply"}
-                </button>
-                <button
-                  onClick={() => setRespSeed((s) => s + 1)}
-                  style={{
-                    marginTop: 12,
-                    marginLeft: 10,
-                    padding: "9px 16px",
-                    background: "transparent",
-                    color: INK,
-                    border: `1px solid ${INK}`,
-                    borderRadius: 6,
-                    fontFamily: "'Courier New', monospace",
-                    fontSize: 13,
-                    cursor: "pointer",
-                  }}
-                >
-                  Try different phrasing
-                </button>
-              </div>
-              <p style={{ fontSize: 12, color: "#8A8272", marginTop: 14 }}>
-                Every reply here is one you've actually sent before, just filled in with this client's details.
-              </p>
-              </div>
-              )}
             </div>
           )}
 
@@ -3570,6 +3242,7 @@ function App() {
                 ) : (
                   <div>
                     <label style={labelStyle}>RESUME TEXT</label>
+                    {(profile.cv || "").trim() && rvText !== profile.cv && <button onClick={() => { setRvText(profile.cv); setRvFileName(""); }} style={{ marginBottom: 8, padding: "6px 12px", background: "#fff", border: `1px solid ${SAFE}`, color: SAFE, borderRadius: 6, cursor: "pointer", fontFamily: "'Courier New', monospace", fontSize: 12 }}>Use CV from my profile</button>}
                     <textarea value={rvText} onChange={(e) => setRvText(e.target.value)} placeholder="Paste the full resume here..." style={{ ...selectStyle, minHeight: 180, fontFamily: "inherit", resize: "vertical" }} />
                   </div>
                 )}
@@ -3626,92 +3299,6 @@ function App() {
             </div>
           )}
 
-          {tab === "memory" && (
-            <div>
-              <p style={{ fontSize: 13, color: "#5A5142", marginTop: 0, marginBottom: 18, fontFamily: "'Courier New', monospace" }}>
-                What the desk remembers. Standing notes go into every AI reply; client profiles keep each client's thread and notes. Saved in this browser, and synced to the cloud once you connect below.
-              </p>
-
-              <label style={labelStyle}>STANDING NOTES</label>
-              <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 10 }}>
-                {(memory.notes || []).length === 0 && <div style={{ fontSize: 13, color: "#8A8272" }}>None yet. e.g. "Holiday closure Dec 22 – Jan 2; quote turnaround from Jan 5."</div>}
-                {(memory.notes || []).map((n) => (
-                  <div key={n.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", background: "#fff", border: "1px solid #D8D0BC", borderRadius: 6, padding: "8px 12px" }}>
-                    <div style={{ flex: 1, fontSize: 13, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{n.text}</div>
-                    <button onClick={() => deleteNote(n.id)} title="Forget" style={{ background: "none", border: "none", color: "#8A8272", cursor: "pointer", fontSize: 16, lineHeight: 1 }}>&times;</button>
-                  </div>
-                ))}
-              </div>
-              <div style={{ display: "flex", gap: 8, marginBottom: 24 }}>
-                <input value={newNote} onChange={(e) => setNewNote(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addNote()} placeholder="Add something to remember…" style={{ ...selectStyle, flex: 1 }} />
-                <button onClick={addNote} style={{ padding: "8px 16px", background: INK, color: PAPER, border: "none", borderRadius: 6, cursor: "pointer", fontFamily: "'Courier New', monospace", fontSize: 13 }}>Remember</button>
-              </div>
-
-              <label style={labelStyle}>CLIENTS ({Object.keys(memory.clients || {}).length})</label>
-              <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 24 }}>
-                {Object.keys(memory.clients || {}).length === 0 && <div style={{ fontSize: 13, color: "#8A8272" }}>Enter a client name on "Respond to client" and the thread is saved here automatically.</div>}
-                {Object.entries(memory.clients || {}).sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0)).map(([k, c]) => (
-                  <div key={k} style={{ background: "#fff", border: "1px solid #D8D0BC", borderRadius: 6, padding: "10px 14px" }}>
-                    <div style={{ display: "flex", gap: 8, alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap" }}>
-                      <div style={{ fontSize: 14, fontWeight: 700 }}>{c.name}
-                        <span style={{ fontFamily: "'Courier New', monospace", fontSize: 11, color: "#8A8272", marginLeft: 8, fontWeight: 400 }}>{(c.convo || []).length} msgs{c.updatedAt ? ` · ${formatSavedAt(c.updatedAt)}` : ""}</span>
-                      </div>
-                      <div style={{ display: "flex", gap: 10 }}>
-                        <button onClick={() => loadClient(k)} style={{ background: "none", border: "none", color: BRASS, cursor: "pointer", fontSize: 13, fontWeight: 700 }}>Open thread</button>
-                        <button onClick={() => window.confirm(`Forget ${c.name}?`) && deleteClient(k)} style={{ background: "none", border: "none", color: "#8A8272", cursor: "pointer", fontSize: 13 }}>Forget</button>
-                      </div>
-                    </div>
-                    <textarea value={c.notes || ""} onChange={(e) => updateClientNotes(k, e.target.value)} placeholder="Notes the AI should know (target role, package bought, preferences…)" rows={2} style={{ ...selectStyle, width: "100%", marginTop: 8, boxSizing: "border-box", resize: "vertical", fontFamily: "inherit" }} />
-                  </div>
-                ))}
-              </div>
-
-              <label style={labelStyle}>CLOUD SYNC (SUPABASE)</label>
-              {syncKey ? (
-                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 24, fontSize: 13 }}>
-                  <span style={{ color: syncReady ? "#3C6E47" : "#9A3B2E" }}>
-                    {syncStatus === "loading" ? "Connecting…" : syncStatus === "saving" ? "Saving…" : syncStatus === "saved" ? "Synced — memory is shared across your devices." : syncStatus}
-                  </span>
-                  <button onClick={() => { setSyncKey(""); setSyncStatus(""); }} style={{ background: "none", border: "none", color: "#8A8272", cursor: "pointer", fontSize: 13, textDecoration: "underline" }}>Disconnect</button>
-                </div>
-              ) : (
-                <div style={{ display: "flex", gap: 8, marginBottom: 24 }}>
-                  <input type="password" value={syncKeyInput} onChange={(e) => setSyncKeyInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && syncKeyInput.trim() && (setSyncKey(syncKeyInput.trim()), setSyncKeyInput(""))} placeholder="Memory passcode" style={{ ...selectStyle, flex: 1 }} />
-                  <button onClick={() => { if (syncKeyInput.trim()) { setSyncKey(syncKeyInput.trim()); setSyncKeyInput(""); } }} style={{ padding: "8px 16px", background: INK, color: PAPER, border: "none", borderRadius: 6, cursor: "pointer", fontFamily: "'Courier New', monospace", fontSize: 13 }}>Connect</button>
-                </div>
-              )}
-
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-                <button onClick={exportMemory} style={{ padding: "8px 16px", background: INK, color: PAPER, border: "none", borderRadius: 6, cursor: "pointer", fontFamily: "'Courier New', monospace", fontSize: 13 }}>Export memory</button>
-                <label style={{ padding: "8px 16px", border: `1px solid ${INK}`, borderRadius: 6, cursor: "pointer", fontFamily: "'Courier New', monospace", fontSize: 13 }}>
-                  Import memory
-                  <input type="file" accept="application/json,.json" onChange={(e) => { importMemory(e.target.files[0]); e.target.value = ""; }} style={{ display: "none" }} />
-                </label>
-                {memMsg && <span style={{ fontSize: 13, color: "#5A5142" }}>{memMsg}</span>}
-              </div>
-            </div>
-          )}
-
-          {tab === "ranking" && (
-            <div>
-              <p style={{ fontSize: 13, color: "#5A5142", marginTop: 0, marginBottom: 18, fontFamily: "'Courier New', monospace" }}>
-                A repeatable checklist for improving where your profile ranks in LinkedIn Services search.
-              </p>
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                {RANKING_STEPS.map((s) => (
-                  <div key={s.n} style={{ background: "#fff", border: "1px solid #D8D0BC", borderRadius: 6, padding: "14px 16px" }}>
-                    <div style={{ display: "flex", gap: 10, alignItems: "baseline" }}>
-                      <span style={{ color: BRASS, fontFamily: "'Courier New', monospace", fontSize: 12, fontWeight: 700 }}>{s.n}</span>
-                      <div>
-                        <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>{s.title}</div>
-                        <div style={{ fontSize: 13, color: "#5A5142", lineHeight: 1.6 }}>{s.body}</div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>
