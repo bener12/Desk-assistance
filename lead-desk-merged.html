@@ -786,7 +786,7 @@ FINAL DIAGNOSIS: You have a legitimate and marketable background with... However
 BOTTOM LINE: You ARE qualified for [roles]. Your resume simply needs [fixes] to appear more credible and competitive... With a more streamlined presentation, this resume could become much stronger for [specific roles].`;
 
 async function generateResumeReview({ clientName, targetRoles, resumeText, pdfBase64 }) {
-  const instructions = `You are a senior professional resume writer reviewing a prospective client's resume. Write a diagnostic review that is direct, specific, and encouraging, in the voice of a consultant: it should make the client trust your expertise and see why a professional rewrite is worth it.
+  const instructions = `You are a senior professional resume writer reviewing a job seeker's resume. Write a diagnostic review that is direct, specific, and encouraging, in the voice of a trusted career coach: it should show them exactly what is holding the resume back and how to fix it themselves.
 
 BENCHMARK — what a strong resume looks like in our house style:
 ${RESUME_BENCHMARK}
@@ -795,7 +795,7 @@ EXAMPLE of the review's structure and tone (match it closely):
 ${RESUME_REVIEW_EXAMPLE}
 
 Rules:
-- Infer the client's industry/field and the roles they're targeting from the resume${targetRoles ? `; the user says they are targeting: ${targetRoles}` : ""}.
+- Infer the job seeker's industry/field and the roles they're targeting from the resume${targetRoles ? `; the user says they are targeting: ${targetRoles}` : ""}.
 - Write in second person ("Your resume..."). Flowing paragraphs only — no bullet lists, no scores.
 - Every finding must cite specific details from THIS resume (real titles, employers, phrases, skills). Never generic advice.
 - The verdict opens with genuine strengths, then names the core issue in one sharp sentence.
@@ -2380,6 +2380,28 @@ function App() {
   const newDocument = () => {
     setDocId(null); setDocTitle(""); setDocGoal(""); setDocText(""); setDocIssues([]); setDocLog([]); setDocReport(null); setDocError(""); setDocView("review"); setDocFile(null); setDocDlMsg("");
   };
+  // Load a document the kit already knows (CV from profile, letter/email written in Apply tools).
+  useEffect(() => {
+    if (tab === "review") {
+      if (!rvName.trim() && profile.name) setRvName(profile.name);
+      if (!rvTarget.trim() && profile.role) setRvTarget(profile.role);
+      if ((profile.cv || "").trim() && !rvText.trim() && !rvPdf) { setRvMode("text"); setRvText(profile.cv); }
+    }
+    if (tab === "posts" && profile.role && (!postNiche.trim() || postNiche === "Resume writing / career coaching")) {
+      setPostNiche(`${profile.role}${profile.level ? ` (${profile.level})` : ""}`);
+    }
+  }, [tab]);
+  const readKit = (k) => { try { return JSON.parse(localStorage.getItem("leaddesk:" + k)); } catch (e) { return null; } };
+  const loadKitDoc = (kind) => {
+    let text = "", title = "", type = "Business document";
+    const who = profile.name || "My";
+    if (kind === "cv") { text = profile.cv || ""; title = `${who} CV`; type = "Resume / CV"; }
+    if (kind === "letter") { text = readKit("kitLetter") || ""; title = `${who} cover letter`; type = "Cover letter"; }
+    if (kind === "email") { const e = readKit("kitEmail"); text = e ? `Subject: ${e.subject}\n\n${e.body}` : ""; title = `${who} application email`; type = "Email"; }
+    if (!text.trim()) { setDocError(kind === "cv" ? "Add your CV in My profile first." : `Write your ${kind === "letter" ? "cover letter" : "application email"} in the kit first.`); return; }
+    newDocument(); setDocTitle(title); setDocType(type); setDocText(text);
+    if (profile.role) setDocGoal(`Applying for ${profile.role} roles`);
+  };
   const openSavedDoc = (d) => {
     setDocId(d.id); setDocTitle(d.title || ""); setDocType(d.docType || "Business document"); setDocTone(d.tone || "Keep my tone"); setDocGoal(d.goal || "");
     setDocText(d.text || ""); setDocIssues(d.issues || []); setDocLog(d.log || []); setDocReport(d.report || null); setDocView("review"); setDocError(""); setDocFile(d.file || null); setDocDlMsg("");
@@ -2437,7 +2459,7 @@ function App() {
   const runResumeReview = async () => {
     const usePdf = rvMode === "file" && !!rvPdf;
     if (!usePdf && !rvText.trim()) {
-      setRvError(rvMode === "file" ? "Upload the client's resume first." : "Paste the resume text first.");
+      setRvError(rvMode === "file" ? "Upload your resume first." : "Paste the resume text first.");
       return;
     }
     setRvError("");
@@ -3278,6 +3300,12 @@ function App() {
                 </details>
               )}
 
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
+                <span style={{ fontFamily: "'Courier New', monospace", fontSize: 12, color: "#5A5142" }}>FROM YOUR KIT:</span>
+                {[["cv", "Check my CV"], ["letter", "Check my cover letter"], ["email", "Check my application email"]].map(([k, l]) => (
+                  <button key={k} onClick={() => loadKitDoc(k)} style={{ padding: "6px 12px", background: "#fff", border: `1px solid ${SAFE}`, color: SAFE, borderRadius: 6, cursor: "pointer", fontFamily: "'Courier New', monospace", fontSize: 12 }}>{l}</button>
+                ))}
+              </div>
               <div style={{ background: "#fff", border: "1px solid #D8D0BC", borderRadius: 6, padding: "14px 16px", marginBottom: 14, display: "flex", flexDirection: "column", gap: 12 }}>
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                   <div style={{ flex: "2 1 220px" }}>
@@ -3456,7 +3484,7 @@ function App() {
           {tab === "review" && (
             <div>
               <p style={{ fontSize: 13, color: "#5A5142", marginTop: 0, marginBottom: 18, fontFamily: "'Courier New', monospace" }}>
-                Upload a prospect's resume and get a client-ready diagnostic review, benchmarked against your house style.
+                Get an honest, specific review of your CV: what works, what is holding it back, and how to fix it. Your profile CV is loaded automatically.
               </p>
 
               {savedReviews.length > 0 && (
@@ -3478,7 +3506,7 @@ function App() {
 
               <div style={{ display: "flex", flexDirection: "column", gap: 14, marginBottom: 18 }}>
                 <div>
-                  <label style={labelStyle}>CLIENT NAME (OPTIONAL — READ FROM RESUME IF BLANK)</label>
+                  <label style={labelStyle}>YOUR NAME (OPTIONAL — READ FROM RESUME IF BLANK)</label>
                   <input value={rvName} onChange={(e) => setRvName(e.target.value)} placeholder="Sabine Oster" style={selectStyle} />
                 </div>
                 <div>
@@ -3527,7 +3555,7 @@ function App() {
                     <div style={{ marginTop: 14, fontSize: 13 }}><b>For:</b> {rvResult.clientName}</div>
                     <div style={{ marginBottom: 12, fontSize: 13 }}><b>Prepared By:</b> Resume Reviewer</div>
                     <div style={{ ...EDIT_HINT, marginTop: 0, marginBottom: 8 }}>Click any text to edit, or highlight words for AI options &mdash; the PDF and copy use your edits.</div>
-                    <div style={{ margin: "0 0 6px" }}><EditableText aiKind="client resume review" aiNiche={rvResult.industry} value={rvResult.intro} onChange={(v) => editReview({ intro: v })} /></div>
+                    <div style={{ margin: "0 0 6px" }}><EditableText aiKind="resume review" aiNiche={rvResult.industry} value={rvResult.intro} onChange={(v) => editReview({ intro: v })} /></div>
                     {resumeReviewSections(rvResult).map((s, i) => (
                       <div key={i}>
                         <div style={{ fontWeight: 700, marginTop: 16, marginBottom: 4, display: "flex", gap: 4 }}>
@@ -3536,13 +3564,13 @@ function App() {
                             <input value={s.headline} onChange={(e) => editReviewSection(i, "headline", e.target.value)} style={{ flex: 1, border: "none", outline: "none", background: "transparent", font: "inherit", color: INK, padding: 0 }} />
                           )}
                         </div>
-                        <EditableText aiKind="client resume review" aiNiche={rvResult.industry} value={s.body} onChange={(v) => editReviewSection(i, "body", v)} />
+                        <EditableText aiKind="resume review" aiNiche={rvResult.industry} value={s.body} onChange={(v) => editReviewSection(i, "body", v)} />
                       </div>
                     ))}
                     <div style={{ fontWeight: 700, marginTop: 16, marginBottom: 4 }}>FINAL DIAGNOSIS</div>
-                    <EditableText aiKind="client resume review" aiNiche={rvResult.industry} value={rvResult.diagnosis} onChange={(v) => editReview({ diagnosis: v })} />
+                    <EditableText aiKind="resume review" aiNiche={rvResult.industry} value={rvResult.diagnosis} onChange={(v) => editReview({ diagnosis: v })} />
                     <div style={{ fontWeight: 700, marginTop: 16, marginBottom: 4 }}>BOTTOM LINE</div>
-                    <EditableText aiKind="client resume review" aiNiche={rvResult.industry} value={rvResult.bottomLine} onChange={(v) => editReview({ bottomLine: v })} />
+                    <EditableText aiKind="resume review" aiNiche={rvResult.industry} value={rvResult.bottomLine} onChange={(v) => editReview({ bottomLine: v })} />
                   </div>
                   <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
                     <button onClick={copyResumeReview} style={{
