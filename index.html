@@ -1416,6 +1416,265 @@ function verdict(score, max) {
   return { text: "Looks like a real, worthwhile lead", color: SAFE, glyph: "✓" };
 }
 
+// ---- Job seeker's kit: Job match, Cover letter, Application email ----
+// All three share one saved job ad ("kitJob") and the CV from My profile.
+const kitInput = { width: "100%", padding: "9px 10px", borderRadius: 4, border: "1px solid #D8D0BC", fontSize: 14, background: "#fff", color: INK, boxSizing: "border-box" };
+const kitLabel = { fontSize: 12, fontFamily: "'Courier New', monospace", color: "#5A5142", display: "block", marginBottom: 4, letterSpacing: 0.3 };
+const kitBtn = (primary) => ({ padding: "10px 18px", background: primary ? INK : "#fff", color: primary ? PAPER : INK, border: primary ? "none" : "1px solid #D8D0BC", borderRadius: 6, cursor: "pointer", fontFamily: "'Courier New', monospace", fontSize: 13 });
+
+function profileBlock(p) {
+  return `CANDIDATE: ${p.name || "(not given)"}\nTARGET ROLE: ${p.role || "(not given)"}\nEXPERIENCE: ${p.level || "(not given)"}\nLOCATION: ${p.location || "(not given)"}\n\nCV:\n${p.cv}`;
+}
+function jobBlock(j) {
+  return `JOB TITLE: ${j.title || "(not given)"}\nCOMPANY: ${j.company || "(not given)"}\n\nJOB AD:\n${j.ad || "(no job ad pasted)"}`;
+}
+
+function CopyBtn({ text, label = "Copy" }) {
+  const [done, setDone] = useState(false);
+  return <button onClick={() => { navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }} style={kitBtn(false)}>{done ? "Copied ✓" : label}</button>;
+}
+
+function JobAdFields({ job, setJob, needAd = true }) {
+  const set = (k, v) => setJob((j) => ({ ...j, [k]: v }));
+  return (
+    <div style={{ background: "#fff", border: "1px solid #D8D0BC", borderRadius: 6, padding: 16, marginBottom: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, marginBottom: 12 }}>
+        <div><label style={kitLabel}>JOB TITLE</label><input value={job.title || ""} onChange={(e) => set("title", e.target.value)} placeholder="e.g. Senior Accountant" style={kitInput} /></div>
+        <div><label style={kitLabel}>COMPANY</label><input value={job.company || ""} onChange={(e) => set("company", e.target.value)} placeholder="e.g. Acme Ltd" style={kitInput} /></div>
+      </div>
+      <label style={kitLabel}>JOB AD {needAd ? "" : "(OPTIONAL)"}</label>
+      <textarea value={job.ad || ""} onChange={(e) => set("ad", e.target.value)} rows={7} placeholder="Paste the full job advert here. It's saved and shared with the other Apply tools." style={{ ...kitInput, fontFamily: "Georgia, serif", lineHeight: 1.5, resize: "vertical" }} />
+      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, fontSize: 12, color: "#8A8272" }}>
+        <span>Saved automatically · used by Job match, Cover letter and Application email</span>
+        {(job.ad || job.title || job.company) && <button onClick={() => setJob({ title: "", company: "", ad: "" })} style={{ background: "none", border: "none", color: "#9A3B2E", cursor: "pointer", fontSize: 12 }}>Clear job</button>}
+      </div>
+    </div>
+  );
+}
+
+function NeedProfile({ setTab }) {
+  return (
+    <div style={{ background: "#FBF3E4", border: `1px solid ${BRASS}`, borderRadius: 6, padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+      <span style={{ fontSize: 14 }}>This tool uses your CV. Add it to your profile first.</span>
+      <button onClick={() => setTab("profile")} style={kitBtn(true)}>Set up profile</button>
+    </div>
+  );
+}
+
+function ApplyTool({ tool, profile, setTab }) {
+  const [job, setJob] = usePersisted("kitJob", { title: "", company: "", ad: "" });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [match, setMatch] = usePersisted("kitMatch", null);
+  const [letter, setLetter] = usePersisted("kitLetter", "");
+  const [email, setEmail] = usePersisted("kitEmail", null);
+  const [tone, setTone] = useState("confident");
+  const [length, setLength] = useState("standard");
+  const [situation, setSituation] = useState("ad");
+  const [manager, setManager] = useState("");
+  const [referrer, setReferrer] = useState("");
+  const [ref, setRef] = useState("");
+  const [to, setTo] = useState("");
+
+  if (!(profile.cv || "").trim()) return <NeedProfile setTab={setTab} />;
+
+  const run = async (fn) => {
+    setError(""); setLoading(true);
+    try { await fn(); } catch (e) { setError("Couldn't generate that — check your connection and try again."); }
+    finally { setLoading(false); }
+  };
+
+  const runMatch = () => {
+    if (!(job.ad || "").trim()) { setError("Paste the job ad first."); return; }
+    run(async () => {
+      const r = await callClaudeJSON(`You are an expert recruiter and ATS specialist. Compare this candidate's CV to the job ad and be honest and specific.
+
+${profileBlock(profile)}
+
+${jobBlock(job)}
+
+Reply with ONLY a JSON object:
+{"score": <0-100 integer, how well the CV matches the job>,
+ "verdict": "<one sentence: apply as is / tailor first / long shot, and why>",
+ "strengths": ["<requirement the CV clearly meets, with the CV evidence>", ...3-5],
+ "gaps": ["<requirement missing or weak in the CV>", ...2-5],
+ "missingKeywords": ["<exact keyword or phrase from the ad that the CV lacks>", ...up to 12],
+ "cvTweaks": [{"section": "<CV section>", "change": "<concrete rewrite, ready to paste, using only facts in the CV>"}, ...3-6]}`, { max_tokens: 2500 });
+      setMatch({ ...r, job: job.title, company: job.company });
+    });
+  };
+
+  const runLetter = () => run(async () => {
+    const t = await callClaudeText(`Write a cover letter for this candidate applying for this job.
+
+${profileBlock(profile)}
+
+${jobBlock(job)}
+
+Rules:
+- Tone: ${tone}. Length: ${length === "short" ? "about 180 words" : length === "long" ? "about 400 words" : "about 280 words"}.
+- Address it to ${manager.trim() || "the Hiring Manager"}.
+- Open with the role and a strong reason they fit; match 2-3 requirements from the ad to real evidence in the CV; close with a clear call to action.
+- Use ONLY facts in the CV. Never invent numbers, employers or skills.
+- No placeholders in square brackets. Plain text only, no markdown.
+- Sign off with the candidate's name.
+Reply with the letter only.`);
+    setLetter(t);
+  });
+
+  const runEmail = () => run(async () => {
+    const sit = {
+      ad: "replying to an advertised job",
+      cold: "a cold email to a company that is not advertising this role — ask about suitable openings",
+      referral: `a referral: ${referrer.trim() || "a contact"} suggested the candidate get in touch — mention them in the first line`,
+      internal: "an internal application from a current employee",
+    }[situation];
+    const r = await callClaudeJSON(`Write the email a job seeker sends with their application.
+
+${profileBlock(profile)}
+
+${jobBlock(job)}
+
+Situation: ${sit}.
+Recipient: ${manager.trim() || "Hiring Manager (name unknown)"}. Job reference: ${ref.trim() || "none"}. Tone: ${tone}.
+
+Rules:
+- Subject line in the format recruiters expect, e.g. "Application – <Job title> (Ref: X) – <Candidate name>" (drop the ref if none; adapt for cold or referral emails).
+- Body: 90-150 words. Greeting, who they are in one line, 2-3 short reasons they fit taken from the CV and matched to the ad, what is attached, polite close and sign-off with name.
+- Use ONLY facts in the CV. No placeholders in square brackets. Plain text, no markdown.
+Reply with ONLY a JSON object:
+{"subject": "...", "body": "...", "attachments": ["<what to attach>", ...], "fileNames": ["<suggested file name, e.g. JaneDoe_CV_Accountant.pdf>", ...]}`);
+    setEmail(r);
+  });
+
+  const toneSelect = (
+    <div><label style={kitLabel}>TONE</label>
+      <select value={tone} onChange={(e) => setTone(e.target.value)} style={kitInput}>
+        <option value="formal">Formal</option><option value="confident">Confident</option><option value="friendly">Friendly</option>
+      </select></div>
+  );
+  const managerInput = <div><label style={kitLabel}>HIRING MANAGER (OPTIONAL)</label><input value={manager} onChange={(e) => setManager(e.target.value)} placeholder="e.g. Mrs. Adeyemi" style={kitInput} /></div>;
+  const goBtn = (label, fn) => <button disabled={loading} onClick={fn} style={{ ...kitBtn(true), opacity: loading ? 0.6 : 1 }}>{loading ? "Working…" : label}</button>;
+  const err = error && <div style={{ color: "#9A3B2E", fontSize: 13, marginTop: 10 }}>{error}</div>;
+  const card = { background: "#fff", border: "1px solid #D8D0BC", borderRadius: 6, padding: "14px 16px", marginTop: 14 };
+  const h = (t) => <div style={{ fontFamily: "'Courier New', monospace", fontSize: 12, color: BRASS, letterSpacing: 0.8, marginBottom: 8 }}>{t}</div>;
+
+  if (tool === "match") {
+    const sc = match && match.score;
+    const col = sc >= 75 ? SAFE : sc >= 50 ? BRASS : "#9A3B2E";
+    return (
+      <div>
+        <p style={{ fontSize: 13, color: "#5A5142", marginTop: 0, fontFamily: "'Courier New', monospace" }}>See how well your CV fits a job before you apply, and what to change.</p>
+        <JobAdFields job={job} setJob={setJob} />
+        {goBtn("Check my match", runMatch)}{err}
+        {match && (
+          <div>
+            <div style={{ ...card, display: "flex", gap: 18, alignItems: "center" }}>
+              <div style={{ fontSize: 40, fontWeight: 700, color: col, minWidth: 80, textAlign: "center" }}>{sc}<span style={{ fontSize: 16 }}>%</span></div>
+              <div><div style={{ fontWeight: 700, marginBottom: 4 }}>{[match.job, match.company].filter(Boolean).join(" · ") || "Match result"}</div><div style={{ fontSize: 14, color: "#5A5142" }}>{match.verdict}</div></div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 14 }}>
+              <div style={card}>{h("WHAT YOU ALREADY MATCH")}{(match.strengths || []).map((s, i) => <div key={i} style={{ fontSize: 14, marginBottom: 6 }}>✓ {s}</div>)}</div>
+              <div style={card}>{h("GAPS")}{(match.gaps || []).map((s, i) => <div key={i} style={{ fontSize: 14, marginBottom: 6 }}>• {s}</div>)}</div>
+            </div>
+            <div style={card}>{h("KEYWORDS MISSING FROM YOUR CV")}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{(match.missingKeywords || []).map((k) => <span key={k} style={{ background: "#FBF3E4", border: `1px solid ${BRASS}`, borderRadius: 12, padding: "3px 10px", fontSize: 13 }}>{k}</span>)}</div></div>
+            <div style={card}>{h("SUGGESTED CV CHANGES")}
+              {(match.cvTweaks || []).map((t, i) => (
+                <div key={i} style={{ borderTop: i ? "1px solid #EEE7D6" : "none", paddingTop: i ? 10 : 0, marginBottom: 10 }}>
+                  <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 4 }}>{t.section}</div>
+                  <div style={{ fontSize: 14, lineHeight: 1.5, marginBottom: 6 }}>{t.change}</div>
+                  <CopyBtn text={t.change} />
+                </div>))}
+            </div>
+            <div style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
+              <button onClick={() => setTab("cover")} style={kitBtn(false)}>Next: cover letter →</button>
+              <button onClick={() => setTab("email")} style={kitBtn(false)}>Application email →</button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (tool === "cover") {
+    const downloadPdf = () => {
+      const doc = new window.jspdf.jsPDF({ unit: "pt", format: "a4" });
+      doc.setFont("times", "normal"); doc.setFontSize(11.5);
+      const lines = doc.splitTextToSize(letter, 495);
+      let y = 70;
+      lines.forEach((l) => { if (y > 780) { doc.addPage(); y = 70; } doc.text(l, 50, y); y += 16; });
+      doc.save(`${(profile.name || "Cover").replace(/[^\w]+/g, "")}_CoverLetter_${(job.title || "").replace(/[^\w]+/g, "")}.pdf`);
+    };
+    return (
+      <div>
+        <p style={{ fontSize: 13, color: "#5A5142", marginTop: 0, fontFamily: "'Courier New', monospace" }}>A cover letter written from your CV and matched to the job ad.</p>
+        <JobAdFields job={job} setJob={setJob} />
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 14 }}>
+          {toneSelect}
+          <div><label style={kitLabel}>LENGTH</label><select value={length} onChange={(e) => setLength(e.target.value)} style={kitInput}><option value="short">Short</option><option value="standard">Standard</option><option value="long">Detailed</option></select></div>
+          {managerInput}
+        </div>
+        {goBtn(letter ? "Write a new version" : "Write cover letter", runLetter)}{err}
+        {letter && (
+          <div style={card}>
+            {h("YOUR COVER LETTER — EDIT FREELY")}
+            <textarea value={letter} onChange={(e) => setLetter(e.target.value)} rows={18} style={{ ...kitInput, fontFamily: "Georgia, serif", lineHeight: 1.6, resize: "vertical", border: "none", padding: 0 }} />
+            <div style={{ display: "flex", gap: 10, marginTop: 10, flexWrap: "wrap" }}>
+              <CopyBtn text={letter} label="Copy letter" />
+              <button onClick={downloadPdf} style={kitBtn(false)}>Download PDF</button>
+              <button onClick={() => setTab("email")} style={kitBtn(false)}>Next: application email →</button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // tool === "email"
+  const gmail = email && `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(email.subject)}&body=${encodeURIComponent(email.body)}`;
+  const mailto = email && `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(email.subject)}&body=${encodeURIComponent(email.body)}`;
+  return (
+    <div>
+      <p style={{ fontSize: 13, color: "#5A5142", marginTop: 0, fontFamily: "'Courier New', monospace" }}>The short email that carries your application: subject line, body and what to attach.</p>
+      <JobAdFields job={job} setJob={setJob} needAd={situation !== "cold"} />
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 14 }}>
+        <div><label style={kitLabel}>SITUATION</label>
+          <select value={situation} onChange={(e) => setSituation(e.target.value)} style={kitInput}>
+            <option value="ad">Replying to a job ad</option><option value="cold">Cold email (no job advertised)</option>
+            <option value="referral">Someone referred me</option><option value="internal">Internal application</option>
+          </select></div>
+        {situation === "referral" && <div><label style={kitLabel}>WHO REFERRED YOU</label><input value={referrer} onChange={(e) => setReferrer(e.target.value)} placeholder="e.g. Mr. Okafor" style={kitInput} /></div>}
+        {toneSelect}
+        {managerInput}
+        <div><label style={kitLabel}>JOB REFERENCE (OPTIONAL)</label><input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="e.g. ACC-204" style={kitInput} /></div>
+      </div>
+      {goBtn(email ? "Write a new version" : "Write application email", runEmail)}{err}
+      {email && (
+        <div style={card}>
+          {h("SUBJECT")}
+          <input value={email.subject} onChange={(e) => setEmail({ ...email, subject: e.target.value })} style={{ ...kitInput, fontWeight: 700 }} />
+          <div style={{ margin: "8px 0 14px" }}><CopyBtn text={email.subject} label="Copy subject" /></div>
+          {h("EMAIL BODY")}
+          <textarea value={email.body} onChange={(e) => setEmail({ ...email, body: e.target.value })} rows={12} style={{ ...kitInput, fontFamily: "Georgia, serif", lineHeight: 1.6, resize: "vertical" }} />
+          <div style={{ margin: "8px 0 14px" }}><CopyBtn text={email.body} label="Copy body" /></div>
+          {h("ATTACH BEFORE YOU SEND")}
+          {(email.attachments || []).map((a, i) => <div key={i} style={{ fontSize: 14, marginBottom: 4 }}>☐ {a}</div>)}
+          {(email.fileNames || []).length > 0 && <div style={{ fontSize: 13, color: "#5A5142", marginTop: 6 }}>Name your files: {(email.fileNames || []).join(" · ")}</div>}
+          <div style={{ borderTop: "1px solid #EEE7D6", marginTop: 14, paddingTop: 14 }}>
+            <label style={kitLabel}>SEND TO (EMAIL ADDRESS)</label>
+            <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="recruiter@company.com" style={{ ...kitInput, marginBottom: 10 }} />
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <a href={gmail} target="_blank" rel="noreferrer" style={{ ...kitBtn(true), textDecoration: "none" }}>Open in Gmail</a>
+              <a href={mailto} style={{ ...kitBtn(false), textDecoration: "none" }}>Open in Outlook / Mail app</a>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function App() {
   const [tab, setTab] = usePersisted("kitTab", "home");
   const [profile, setProfile] = usePersisted("kitProfile", { name: "", role: "", level: "", location: "", cv: "" });
@@ -2376,6 +2635,9 @@ function App() {
             { id: "home", label: "Home" },
             { id: "profile", label: "My profile" },
             { id: "review", label: "Resume reviewer" },
+            { id: "match", label: "Job match" },
+            { id: "cover", label: "Cover letter" },
+            { id: "email", label: "Application email" },
             { id: "grammar", label: "Document checker" },
             { id: "posts", label: "Post generator" },
           ].map((t) => (
@@ -2393,9 +2655,9 @@ function App() {
             const ready = !!(profile.cv || "").trim();
             const steps = [
               { n: 1, stage: "Prepare", title: "Resume reviewer", desc: "Score your CV and get rewrite suggestions.", go: "review" },
-              { n: 2, stage: "Tailor", title: "Job match", desc: "Paste a job ad: match score, missing keywords, tailored CV." },
-              { n: 3, stage: "Apply", title: "Cover letter writer", desc: "A letter built from your CV and the job ad." },
-              { n: 3, stage: "Apply", title: "Application email", desc: "Subject line and short email to send your application." },
+              { n: 2, stage: "Tailor", title: "Job match", desc: "Paste a job ad: match score, missing keywords, tailored CV.", go: "match" },
+              { n: 3, stage: "Apply", title: "Cover letter writer", desc: "A letter built from your CV and the job ad.", go: "cover" },
+              { n: 3, stage: "Apply", title: "Application email", desc: "Subject line and short email to send your application.", go: "email" },
               { n: 4, stage: "Proofread", title: "Document checker", desc: "Catch typos and formatting in your Word files.", go: "grammar" },
               { n: 5, stage: "Get seen", title: "Post generator", desc: "LinkedIn posts and a weekly posting plan.", go: "posts" },
               { n: 6, stage: "Track", title: "Application tracker", desc: "Applied, interview, offer, rejected, all in one list." },
@@ -2424,6 +2686,8 @@ function App() {
               </div>
             );
           })()}
+
+          {["match", "cover", "email"].includes(tab) && <ApplyTool key={tab} tool={tab} profile={profile} setTab={setTab} />}
 
           {tab === "profile" && (
             <div>
