@@ -1677,7 +1677,7 @@ Reply with ONLY a JSON object:
 
 // ---- Resume scorecard: score per section + top 5 fixes, one screen ----
 async function generateResumeScorecard({ clientName, targetRoles, resumeText, pdfBase64 }) {
-  const instructions = `You are a strict, experienced recruiter and ATS expert. Score this CV and give the top fixes. Be brief: no paragraphs, no filler.
+  const instructions = `You are a strict, experienced recruiter and ATS expert. Score this CV and point out its biggest issues. Do NOT suggest fixes or rewrites. Be brief: no paragraphs, no filler.
 ${targetRoles ? `The candidate is targeting: ${targetRoles}.` : "Infer the roles they are targeting from the CV."}
 
 Score each section 0-10:
@@ -1688,13 +1688,14 @@ Score each section 0-10:
 - "Skills" (relevant hard skills for the target role)
 - "Formatting" (consistent, clean, right length)
 
-Then give the 5 most important fixes, most impactful first. Each fix:
-- "issue": max 8 words
-- "before": an exact line quoted from the CV (or "Missing" if absent)
-- "after": a stronger rewrite, max 25 words, using only facts in the CV; where a number is needed but unknown, write a clear placeholder like [X%].
+Then list the 5 most important issues, most impactful first. Each issue:
+- "issue": what is wrong, max 8 words
+- "where": an exact line quoted from the CV that shows the problem, or "Missing" if the thing is absent
+- "why": why it hurts with recruiters or ATS, max 15 words
+Never say how to fix it and never rewrite anything.
 
 Respond ONLY with JSON, no markdown:
-{"name": "candidate's name from the CV", "role": "target role, 2-5 words", "score": <0-100 overall>, "verdict": "<one sentence, max 20 words>", "sections": [{"name": "ATS readability", "score": 0, "note": "<max 10 words>"}, ...6 items in the order above], "fixes": [{"issue": "...", "before": "...", "after": "..."}, ...5 items]}`;
+{"name": "candidate's name from the CV", "role": "target role, 2-5 words", "score": <0-100 overall>, "verdict": "<one sentence, max 20 words>", "sections": [{"name": "ATS readability", "score": 0, "note": "<max 10 words>"}, ...6 items in the order above], "issues": [{"issue": "...", "where": "...", "why": "..."}, ...5 items]}`;
   const content = pdfBase64
     ? [{ type: "document", source: { type: "base64", media_type: "application/pdf", data: pdfBase64 } }, { type: "text", text: instructions }]
     : [{ type: "text", text: instructions + `\n\nCV:\n"""${resumeText}"""` }];
@@ -1709,8 +1710,8 @@ function scorecardToText(r) {
   return [
     `CV SCORE: ${r.score}/100${r.role ? ` · ${r.role}` : ""}`, r.verdict, "",
     ...(r.sections || []).map((s) => `${s.name}: ${s.score}/10 — ${s.note}`), "",
-    "TOP FIXES",
-    ...(r.fixes || []).map((f, i) => `${i + 1}. ${f.issue}\n   Before: ${f.before}\n   After:  ${f.after}`),
+    "TOP ISSUES",
+    ...(r.issues || []).map((f, i) => `${i + 1}. ${f.issue}\n   Found: ${f.where}\n   Why: ${f.why}`),
   ].join("\n");
 }
 
@@ -1742,15 +1743,12 @@ function ResumeScorecard({ r, onRegenerate, busy }) {
           ))}
         </div>
         <div style={box}>
-          <div style={cap}>TOP 5 FIXES</div>
-          {(r.fixes || []).map((f, i) => (
+          <div style={cap}>TOP 5 ISSUES</div>
+          {(r.issues || r.fixes || []).map((f, i) => (
             <div key={i} style={{ borderTop: i ? "1px solid #EEE7D6" : "none", paddingTop: i ? 10 : 0, marginBottom: 10 }}>
-              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 5 }}>{i + 1}. {f.issue}</div>
-              <div style={{ fontSize: 13, color: "#9A3B2E", marginBottom: 3 }}><b>Before:</b> {f.before}</div>
-              <div style={{ fontSize: 13, color: SAFE, display: "flex", gap: 8, alignItems: "flex-start" }}>
-                <span style={{ flex: 1 }}><b>After:</b> {f.after}</span>
-                <CopyBtn text={f.after} />
-              </div>
+              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 5, color: "#9A3B2E" }}>{i + 1}. {f.issue}</div>
+              <div style={{ fontSize: 13, color: INK, marginBottom: 3, fontStyle: "italic" }}>{(f.where || f.before) === "Missing" ? "Not in your CV" : `“${f.where || f.before}”`}</div>
+              {f.why && <div style={{ fontSize: 12.5, color: "#5A5142" }}>{f.why}</div>}
             </div>
           ))}
         </div>
