@@ -709,7 +709,26 @@ const RANKING_STEPS = [
   { n: 7, title: "Re-check and iterate monthly", body: "Search your own target phrases from your account periodically. Results are personalized per searcher \u2014 use this to sanity-check your own position, not to benchmark against someone else's search." },
 ];
 
-async function generatePostFromClaude({ task, niche, keywords, formatPref, captionType, sourceText, contextNote, imageBase64, imageMediaType }) {
+// Industries the writer creates content for (their prospects' industries).
+const INDUSTRIES = ["Engineering", "Logistics & supply chain", "Healthcare & nursing", "Information technology", "Finance & banking", "Oil & gas / energy", "Construction", "Manufacturing", "Sales & marketing", "Education", "Hospitality", "Government & public sector"];
+
+function industryLine(industry, niche) {
+  if (!industry) return "";
+  return `TARGET INDUSTRY: ${industry}. The readers are professionals who work in ${industry}. Make every example, scenario, job title, tool, metric and pain point specific to ${industry} so they instantly recognise their own work and career in it. Keep the message tied to the writer's service (${niche}) so these readers see why they would hire them. Do not just name the industry; show you know how it works day to day.`;
+}
+
+async function generatePostIdeas({ niche, industry, keywords }) {
+  const text = `You are a LinkedIn content strategist for a service provider in the niche "${niche}". Their prospects work in ${industry}. Suggest 6 post ideas that people working in ${industry} would strongly relate to (their real career moments, frustrations, wins and questions), each one leading naturally to the provider's service.
+${keywords ? `Where it fits, the ideas should suit these keywords: ${keywords}.` : ""}
+Mix formats: before/after story, contrarian hot take, curated list, quantified result.
+
+Respond ONLY with valid JSON, no markdown fences, in this exact shape:
+{"ideas": [{"title": "headline-style post idea", "angle": "1-2 sentences on what the post says and the ${industry} detail that makes it relatable", "format": "Before/after story | Contrarian hot take | Curated list | Quantified result"}]}`;
+  const r = await callClaudeJSON([{ type: "text", text }], { model: "claude-haiku-4-5-20251001", max_tokens: 1200 });
+  return (r.ideas || []).slice(0, 6);
+}
+
+async function generatePostFromClaude({ task, niche, keywords, formatPref, captionType, sourceText, contextNote, imageBase64, imageMediaType, industry }) {
   const keywordLine = keywords ? `Also naturally weave in these target keywords so they read as exact or near-exact phrases (for search/discovery relevance, not stuffed): ${keywords}. Note briefly how you reinforced them.` : "";
 
   let instructions;
@@ -723,6 +742,7 @@ Caption rules:
 - End with a clear call to action fitting a ${captionType || "image post"} (e.g. read the full edition, answer in the comments, subscribe, DM).
 - 3 relevant hashtags max at the end.
 ${keywordLine}
+${industryLine(industry, niche)}
 ${contextNote ? `Extra context from the user: ${contextNote}` : ""}
 
 Write 3 genuinely different options (e.g. question hook, bold statement hook, personal story hook).
@@ -730,9 +750,10 @@ Write 3 genuinely different options (e.g. question hook, bold statement hook, pe
 Respond ONLY with valid JSON, no markdown fences, no preamble, in this exact shape:
 {"format": "what the content is, e.g. Newsletter: Quick Resume Gut-Check", "why": "1 sentence on the angle you took", "keywordNote": "1 sentence on keywords, or empty string if none given", "rewritten": "caption option 1 (strongest)", "alternatives": ["caption option 2", "caption option 3"]}`;
   } else if (task === "rewrite") {
-    instructions = `You are a LinkedIn content strategist. Analyze the ORIGINAL POST (given as text or an image below), identify its viral format/hook pattern (e.g. before/after story, contrarian hot take, curated list, quantified result), briefly explain why that pattern works, then rewrite the post so it fits the niche of "${niche}" while keeping the same structural pattern and emotional hook.
+    instructions = `You are a LinkedIn content strategist. Analyze the ORIGINAL POST (given as text or an image below), identify its viral format/hook pattern (e.g. before/after story, contrarian hot take, curated list, quantified result), briefly explain why that pattern works, then rewrite the post so it fits the niche of "${niche}"${industry ? ` and speaks directly to people working in ${industry}` : ""} while keeping the same structural pattern and emotional hook.
 
 ${keywordLine}
+${industryLine(industry, niche)}
 ${contextNote ? `Extra context from the user: ${contextNote}` : ""}
 
 Respond ONLY with valid JSON, no markdown fences, no preamble, in this exact shape:
@@ -741,6 +762,7 @@ Respond ONLY with valid JSON, no markdown fences, no preamble, in this exact sha
     instructions = `You are a LinkedIn content strategist for the niche "${niche}". The user wants a brand new post built around the topic, story, client review, or photo given below (not a rewrite of an existing viral post). Pick the strongest viral format for this material${formatPref ? ` \u2014 the user prefers: ${formatPref}` : " (before/after story, contrarian hot take, curated list, or quantified result \u2014 whichever fits the material best)"}, explain briefly why that format suits this material, then write the full post.
 
 ${keywordLine}
+${industryLine(industry, niche)}
 ${contextNote ? `Extra context from the user: ${contextNote}` : ""}
 
 Respond ONLY with valid JSON, no markdown fences, no preamble, in this exact shape:
@@ -1806,6 +1828,19 @@ function App() {
   const [postNiche, setPostNiche] = usePersisted("postNiche", "Resume writing / career coaching");
   const [postKeywords, setPostKeywords] = usePersisted("postKeywords", "");
   const [postFormatPref, setPostFormatPref] = usePersisted("postFormatPref", "");
+  const [postIndustry, setPostIndustry] = usePersisted("postIndustry", "");
+  const [postIndustryOther, setPostIndustryOther] = useState(false);
+  const [postIdeas, setPostIdeas] = useState({ loading: false, error: "", list: [], for: "" });
+  const runPostIdeas = async () => {
+    if (!postIndustry.trim()) return;
+    setPostIdeas({ loading: true, error: "", list: [], for: postIndustry });
+    try {
+      const list = await generatePostIdeas({ niche: postNiche, industry: postIndustry, keywords: postKeywords });
+      setPostIdeas({ loading: false, error: "", list, for: postIndustry });
+    } catch (e) {
+      setPostIdeas({ loading: false, error: "Couldn't get ideas. Check connection and try again.", list: [], for: postIndustry });
+    }
+  };
   const [postCaptionType, setPostCaptionType] = usePersisted("postCaptionType", "newsletter edition");
   const [postCopiedAlt, setPostCopiedAlt] = useState(null);
   const [postSourceMode, setPostSourceMode] = useState("text");
@@ -1958,7 +1993,7 @@ function App() {
     setQuickCaps({ forId, text, options: [], loading: true, error: "", open: 0, copied: null });
     try {
       const result = await generatePostFromClaude({
-        task: "caption", niche: postNiche, keywords: postKeywords, captionType: postCaptionType,
+        task: "caption", niche: postNiche, keywords: postKeywords, captionType: postCaptionType, industry: postIndustry,
         sourceText: `This is the full text of the LinkedIn post the caption is for. Write captions that frame and promote it, not a copy of it:\n${text}`,
         contextNote: "", imageBase64: null, imageMediaType: null,
       });
@@ -2030,6 +2065,7 @@ function App() {
     try {
       const result = await generatePostFromClaude({
         task: postTask,
+        industry: postIndustry,
         niche: postNiche,
         keywords: postKeywords,
         formatPref: postTask === "create" ? postFormatPref : "",
@@ -2046,7 +2082,7 @@ function App() {
       setPostResult(result);
       const tid = activeThreadId && savedThreads.some((t) => t.id === activeThreadId) ? activeThreadId : null;
       if (tid) setSavedThreads((l) => l.map((t) => (t.id === tid ? { ...t, updatedAt: id } : t)));
-      setSavedPosts((list) => [{ id, savedAt: id, updatedAt: id, task: postTask, captionType: postCaptionType, niche: postNiche, threadId: tid, used: false, result }, ...list].slice(0, HISTORY_LIMIT * 4));
+      setSavedPosts((list) => [{ id, savedAt: id, updatedAt: id, task: postTask, captionType: postCaptionType, niche: postNiche, industry: postIndustry, threadId: tid, used: false, result }, ...list].slice(0, HISTORY_LIMIT * 4));
     } catch (e) {
       setPostError("Couldn't generate that \u2014 check connection and try again.");
     } finally {
@@ -3014,6 +3050,57 @@ function App() {
                 <div>
                   <label style={labelStyle}>TARGET KEYWORDS TO REINFORCE (COMMA SEPARATED)</label>
                   <input value={postKeywords} onChange={(e) => setPostKeywords(e.target.value)} placeholder="resume writer, professional resume writing services" style={selectStyle} />
+                </div>
+                <div>
+                  <label style={labelStyle}>INDUSTRY TO WRITE FOR</label>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <select
+                      value={postIndustryOther || (postIndustry && !INDUSTRIES.includes(postIndustry)) ? "__other" : postIndustry}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v === "__other") { setPostIndustryOther(true); if (INDUSTRIES.includes(postIndustry)) setPostIndustry(""); }
+                        else { setPostIndustryOther(false); setPostIndustry(v); }
+                      }}
+                      style={{ ...selectStyle, flex: "1 1 220px", width: "auto" }}
+                    >
+                      <option value="">Any industry (no focus)</option>
+                      {INDUSTRIES.map((x) => <option key={x} value={x}>{x}</option>)}
+                      <option value="__other">Other (type it)...</option>
+                    </select>
+                    {(postIndustryOther || (postIndustry && !INDUSTRIES.includes(postIndustry))) && (
+                      <input value={postIndustry} onChange={(e) => setPostIndustry(e.target.value)} placeholder="e.g. Aviation maintenance" style={{ ...selectStyle, flex: "1 1 220px", width: "auto" }} />
+                    )}
+                    <button onClick={runPostIdeas} disabled={!postIndustry.trim() || postIdeas.loading} title={postIndustry.trim() ? "" : "Pick an industry first"} style={{
+                      padding: "9px 14px", background: "#6F5520", color: "#fff", border: "none", borderRadius: 6,
+                      fontFamily: "'Courier New', monospace", fontSize: 12, fontWeight: 700, cursor: postIndustry.trim() ? "pointer" : "default",
+                      opacity: !postIndustry.trim() || postIdeas.loading ? 0.55 : 1,
+                    }}>{postIdeas.loading ? "Thinking..." : "Post ideas"}</button>
+                  </div>
+                  <div style={{ fontSize: 12, color: "#5A5142", marginTop: 4 }}>
+                    {postIndustry ? `Rewrites, new posts and captions will use ${postIndustry} examples, job titles and pain points.` : "Pick one to make posts that people in that industry relate to."}
+                  </div>
+                  {postIdeas.error && <div style={{ fontFamily: "'Courier New', monospace", fontSize: 12, color: RISK, marginTop: 6 }}>{postIdeas.error}</div>}
+                  {postIdeas.list.length > 0 && (
+                    <div style={{ marginTop: 10, padding: 12, background: "#EEE8DA", borderRadius: 6 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                        <span style={{ fontFamily: "'Courier New', monospace", fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: "#6F5520" }}>POST IDEAS FOR {postIdeas.for.toUpperCase()}</span>
+                        <button onClick={() => setPostIdeas({ loading: false, error: "", list: [], for: "" })} style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "'Courier New', monospace", fontSize: 12, fontWeight: 700, color: "#5A5142" }}>Close</button>
+                      </div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                        {postIdeas.list.map((idea, k) => (
+                          <button key={k} onClick={() => {
+                            setPostTask("create"); setPostSourceMode("text"); setPostResult(null); setPostError("");
+                            setPostSourceText(`${idea.title}\n\n${idea.angle}`);
+                            if (["Before/after story", "Contrarian hot take", "Curated list", "Quantified result"].includes(idea.format)) setPostFormatPref(idea.format);
+                          }} style={{ textAlign: "left", background: "#fff", border: "1px solid #D8D0BC", borderRadius: 6, padding: "10px 12px", cursor: "pointer", color: INK, fontFamily: "inherit" }}>
+                            <div style={{ fontWeight: 700, fontSize: 14 }}>{idea.title}</div>
+                            <div style={{ fontSize: 13, color: "#5A5142", marginTop: 2 }}>{idea.angle}</div>
+                            <div style={{ fontFamily: "'Courier New', monospace", fontSize: 11, color: "#6F5520", marginTop: 4 }}>{idea.format} &middot; USE THIS IDEA</div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {postTask === "caption" && (
