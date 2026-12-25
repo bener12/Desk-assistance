@@ -713,6 +713,28 @@ const RANKING_STEPS = [
 const INDUSTRIES = ["Accounting & audit", "Aviation & aerospace", "Banking & financial services", "Construction", "Consulting", "Customer service", "Cybersecurity", "Education", "Engineering", "Government & public sector", "Healthcare & nursing", "Hospitality & tourism", "Human resources", "Information technology", "Insurance", "Legal", "Logistics & supply chain", "Manufacturing", "Marketing & communications", "Media & creative", "Nonprofit", "Oil, gas & energy", "Pharmaceuticals & life sciences", "Project management", "Real estate", "Retail & e-commerce", "Sales & business development", "Software & product", "Telecommunications", "Transportation"];
 const AUDIENCE_LEVELS = ["Early career", "Mid-level professionals", "Managers", "Directors & senior leaders", "Executives (VP / C-suite)", "Career changers"];
 
+// Voices a post can be written in, so the feed doesn't read like one template.
+const TONES = [
+  { id: "story", label: "Storyteller", rule: "Narrative and scene-led: open in a specific moment (a place, a time, a line someone said), let the lesson emerge from the story. Little or no list." },
+  { id: "direct", label: "Direct & punchy", rule: "Short, blunt sentences. No warm-up, no story. State the point in line one, back it with 2-3 hard facts, done. Under 150 words." },
+  { id: "contrarian", label: "Contrarian", rule: "Open by challenging a popular piece of advice in this industry, explain why it's wrong or incomplete, then give the better approach. Confident, a little provocative, never rude." },
+  { id: "data", label: "Data-led", rule: "Lead with one striking number or before/after comparison. Analytical and precise, numbers do the persuading. A short numbered breakdown is fine." },
+  { id: "empathetic", label: "Warm & empathetic", rule: "Speak to how the reader feels (overlooked, stuck, tired of rejections). Gentle, reassuring, second person, ends with encouragement." },
+  { id: "teacher", label: "Step-by-step teacher", rule: "A practical how-to: a clear promise in line one, then numbered steps the reader can apply today. Plain, useful, no story." },
+  { id: "conversational", label: "Casual & witty", rule: "Like talking to a friend over coffee. Light humour, plain words, one memorable line. Never forced jokes." },
+];
+
+// Always on: stops every post falling into the same scaffold.
+const VARIETY_RULE = `VARIETY (strict): Do NOT use the stock LinkedIn scaffold of "story/quote hook, then 'You are sitting on' list, then 'But your resume says' list, then a formula, then example bullets, then a question". Choose a structure that fits the tone and the material. Vary the hook type, the length (anywhere from 60 to 250 words) and the ending.`;
+
+function toneLine(toneId, recentOpenings) {
+  const t = TONES.find((x) => x.id === toneId);
+  let out = VARIETY_RULE;
+  if (t) out += `\nTONE: ${t.label}. ${t.rule}`;
+  if (recentOpenings && recentOpenings.length) out += `\nThe writer's recent posts opened like this. Do NOT reuse these openings, hooks or structures:\n${recentOpenings.map((o) => `- "${o}"`).join("\n")}`;
+  return out;
+}
+
 function industryLine(industry, niche, audience) {
   if (!industry) return "";
   const who = audience ? `${audience} in ${industry}` : `professionals in ${industry}`;
@@ -734,7 +756,7 @@ Respond ONLY with valid JSON, no markdown fences, in this exact shape:
   return (r.ideas || []).slice(0, 6);
 }
 
-async function generatePostFromClaude({ task, niche, keywords, formatPref, captionType, sourceText, contextNote, imageBase64, imageMediaType, industry, audience }) {
+async function generatePostFromClaude({ task, niche, keywords, formatPref, captionType, sourceText, contextNote, imageBase64, imageMediaType, industry, audience, tone, recentOpenings }) {
   const keywordLine = keywords ? `Also naturally weave in these target keywords so they read as exact or near-exact phrases (for search/discovery relevance, not stuffed): ${keywords}. Note briefly how you reinforced them.` : "";
 
   let instructions;
@@ -749,6 +771,7 @@ Caption rules:
 - 3 relevant hashtags max at the end.
 ${keywordLine}
 ${industryLine(industry, niche, audience)}
+${toneLine(tone, recentOpenings)}
 ${contextNote ? `Extra context from the user: ${contextNote}` : ""}
 
 Write 3 genuinely different options (e.g. question hook, bold statement hook, personal story hook).
@@ -760,6 +783,7 @@ Respond ONLY with valid JSON, no markdown fences, no preamble, in this exact sha
 
 ${keywordLine}
 ${industryLine(industry, niche, audience)}
+${toneLine(tone, recentOpenings)}
 ${contextNote ? `Extra context from the user: ${contextNote}` : ""}
 
 Respond ONLY with valid JSON, no markdown fences, no preamble, in this exact shape:
@@ -769,6 +793,7 @@ Respond ONLY with valid JSON, no markdown fences, no preamble, in this exact sha
 
 ${keywordLine}
 ${industryLine(industry, niche, audience)}
+${toneLine(tone, recentOpenings)}
 ${contextNote ? `Extra context from the user: ${contextNote}` : ""}
 
 Respond ONLY with valid JSON, no markdown fences, no preamble, in this exact shape:
@@ -1838,6 +1863,16 @@ function App() {
   const [postIndustry, setPostIndustry] = usePersisted("postIndustry", "");
   const [postIndustryOther, setPostIndustryOther] = useState(false);
   const [postAudience, setPostAudience] = usePersisted("postAudience", "");
+  const [postTone, setPostTone] = usePersisted("postTone", "surprise");
+  const [lastToneUsed, setLastToneUsed] = useState("");
+  // "Surprise me" picks a different voice each time; never the one just used.
+  const pickTone = () => {
+    if (postTone !== "surprise") return postTone;
+    const pool = TONES.filter((t) => t.id !== lastToneUsed);
+    return pool[Math.floor(Math.random() * pool.length)].id;
+  };
+  const recentOpenings = () => savedPosts.filter((x) => x.task !== "caption" && x.result && x.result.rewritten).slice(0, 5)
+    .map((x) => x.result.rewritten.split("\n").filter(Boolean).slice(0, 2).join(" ").slice(0, 140));
   const [postIdeas, setPostIdeas] = useState({ loading: false, error: "", list: [], for: "" });
   const runPostIdeas = async () => {
     if (!postIndustry.trim()) return;
@@ -2001,7 +2036,7 @@ function App() {
     setQuickCaps({ forId, text, options: [], loading: true, error: "", open: 0, copied: null });
     try {
       const result = await generatePostFromClaude({
-        task: "caption", niche: postNiche, keywords: postKeywords, captionType: postCaptionType, industry: postIndustry, audience: postAudience,
+        task: "caption", niche: postNiche, keywords: postKeywords, captionType: postCaptionType, industry: postIndustry, audience: postAudience, tone: pickTone(),
         sourceText: `This is the full text of the LinkedIn post the caption is for. Write captions that frame and promote it, not a copy of it:\n${text}`,
         contextNote: "", imageBase64: null, imageMediaType: null,
       });
@@ -2071,10 +2106,14 @@ function App() {
     resetWeek();
     setPostResult(null);
     try {
+      const toneNow = pickTone();
+      setLastToneUsed(toneNow);
       const result = await generatePostFromClaude({
         task: postTask,
         industry: postIndustry,
         audience: postAudience,
+        tone: toneNow,
+        recentOpenings: recentOpenings(),
         niche: postNiche,
         keywords: postKeywords,
         formatPref: postTask === "create" ? postFormatPref : "",
@@ -2088,6 +2127,7 @@ function App() {
       });
       const id = Date.now();
       result._id = id;
+      result._tone = toneNow;
       setPostResult(result);
       const tid = activeThreadId && savedThreads.some((t) => t.id === activeThreadId) ? activeThreadId : null;
       if (tid) setSavedThreads((l) => l.map((t) => (t.id === tid ? { ...t, updatedAt: id } : t)));
@@ -3086,6 +3126,14 @@ function App() {
                   <div style={{ fontSize: 12, color: "#5A5142", marginTop: 4 }}>
                     {postIndustry ? `This post will open by naming ${postAudience ? postAudience.toLowerCase() : "people"} in ${postIndustry} and use their job titles, tools and pain points.` : "No industry picked: the post is written for a general audience."}
                   </div>
+                  <label style={{ ...labelStyle, marginTop: 12 }}>TONE OF VOICE</label>
+                  <select value={postTone} onChange={(e) => setPostTone(e.target.value)} style={selectStyle}>
+                    <option value="surprise">Surprise me (a different voice each time)</option>
+                    {TONES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                  </select>
+                  <div style={{ fontSize: 12, color: "#5A5142", marginTop: 4 }}>
+                    {postTone === "surprise" ? "Each post gets a new voice and structure, and avoids the openings of your last 5 posts." : (TONES.find((t) => t.id === postTone) || {}).rule}
+                  </div>
                   {postIdeas.error && <div style={{ fontFamily: "'Courier New', monospace", fontSize: 12, color: RISK, marginTop: 6 }}>{postIdeas.error}</div>}
                   {postIdeas.list.length > 0 && (
                     <div style={{ marginTop: 10, padding: 12, background: "#EEE8DA", borderRadius: 6 }}>
@@ -3260,7 +3308,7 @@ function App() {
                 <div>
                   <div style={{ marginBottom: 14, padding: "14px 16px", borderRadius: 6, background: INK }}>
                     <div style={{ color: BRASS, fontFamily: "'Courier New', monospace", fontSize: 11, marginBottom: 6, letterSpacing: 0.5 }}>{postTask === "caption" ? "CAPTION FOR" : "DETECTED FORMAT"}</div>
-                    <div style={{ color: PAPER, fontSize: 14, fontWeight: 700, marginBottom: 8 }}>{postResult.format}</div>
+                    <div style={{ color: PAPER, fontSize: 14, fontWeight: 700, marginBottom: 8 }}>{postResult.format}{postResult._tone && TONES.find((t) => t.id === postResult._tone) ? <span style={{ color: BRASS, fontWeight: 400, fontFamily: "'Courier New', monospace", fontSize: 12 }}> &middot; {TONES.find((t) => t.id === postResult._tone).label} voice</span> : null}</div>
                     <div style={{ color: "#9AA3B0", fontSize: 12, lineHeight: 1.6 }}>{postResult.why}</div>
                     {postResult.keywordNote && <div style={{ color: "#9AA3B0", fontSize: 12, lineHeight: 1.6, marginTop: 6 }}>{postResult.keywordNote}</div>}
                   </div>
