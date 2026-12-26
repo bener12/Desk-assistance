@@ -1916,12 +1916,19 @@ function App() {
   const [postIndustry, setPostIndustry] = usePersisted("postIndustry", "");
   const [postIndustryOther, setPostIndustryOther] = useState(false);
   const [postAudience, setPostAudience] = usePersisted("postAudience", "");
+  // Industry desks: one workspace per industry, with role lanes inside
+  // (e.g. Healthcare > Nurses, Doctors). Switching parks the current lane.
+  const [postRole, setPostRole] = usePersisted("postRole", "");
+  const [desks, setDesks] = usePersisted("desks", {});
+  const [newRole, setNewRole] = useState("");
+  const [addingDesk, setAddingDesk] = useState(false);
+  const audFull = postRole ? (postAudience ? `${postRole} (${postAudience})` : postRole) : postAudience;
   const [postTrends, setPostTrends] = useState({ loading: false, error: "", list: [], sources: [], for: "" });
   const runTrendResearch = async () => {
     if (!postIndustry.trim()) return;
     setPostTrends({ loading: true, error: "", list: [], sources: [], for: postIndustry });
     try {
-      const r = await researchIndustryTrends({ niche: postNiche, industry: postIndustry, audience: postAudience });
+      const r = await researchIndustryTrends({ niche: postNiche, industry: postIndustry, audience: audFull });
       setPostTrends({ loading: false, error: r.trends.length ? "" : "No recent news found. Try again or pick a broader industry.", list: r.trends, sources: r.sources, for: postIndustry });
     } catch (e) {
       setPostTrends({ loading: false, error: `Couldn't research right now: ${e.message || "unknown error"}`, list: [], sources: [], for: postIndustry });
@@ -1935,14 +1942,45 @@ function App() {
     const pool = TONES.filter((t) => t.id !== lastToneUsed);
     return pool[Math.floor(Math.random() * pool.length)].id;
   };
-  const recentOpenings = () => savedPosts.filter((x) => x.task !== "caption" && x.result && x.result.rewritten).slice(0, 5)
+  const recentOpenings = () => savedPosts.filter((x) => x.task !== "caption" && x.result && x.result.rewritten && (x.industry || "") === postIndustry && (x.role || "") === postRole).slice(0, 5)
     .map((x) => x.result.rewritten.split("\n").filter(Boolean).slice(0, 2).join(" ").slice(0, 140));
   const [postIdeas, setPostIdeas] = useState({ loading: false, error: "", list: [], for: "" });
+  const laneSnap = () => ({ postTask, postSourceText, postContext, postKeywords, postAudience, postTone, postCaptionType, postResult });
+  const parkLane = (d) => {
+    const ind = postIndustry || "";
+    const cur = d[ind] || { roles: {} };
+    return { ...d, [ind]: { ...cur, activeRole: postRole, updatedAt: Date.now(),
+      trends: postTrends.list.length ? { list: postTrends.list, sources: postTrends.sources, for: postTrends.for } : cur.trends,
+      ideas: postIdeas.list.length ? { list: postIdeas.list, for: postIdeas.for } : cur.ideas,
+      roles: { ...cur.roles, [postRole]: { ...laneSnap(), updatedAt: Date.now() } } } };
+  };
+  const switchDesk = (industry, role, extra) => {
+    const d = parkLane(desks);
+    const desk = d[industry] || { roles: {} };
+    const r = role === undefined ? (desk.activeRole || "") : role;
+    const lane = desk.roles[r] || {};
+    setDesks({ ...d, [industry]: { ...desk, roles: { ...desk.roles, [r]: desk.roles[r] || { updatedAt: Date.now() } }, activeRole: r, updatedAt: Date.now() } });
+    setPostIndustryOther(!!industry && !INDUSTRIES.includes(industry));
+    setPostIndustry(industry); setPostRole(r);
+    setPostTask(lane.postTask || "rewrite"); setPostSourceText(lane.postSourceText || ""); setPostContext(lane.postContext || "");
+    setPostKeywords(lane.postKeywords || ""); setPostAudience(lane.postAudience || ""); setPostTone(lane.postTone || "surprise");
+    setPostCaptionType(lane.postCaptionType || "newsletter edition"); setPostResult(lane.postResult || null);
+    const tr = desk.trends || {}, id = desk.ideas || {};
+    setPostTrends({ loading: false, error: "", list: tr.list || [], sources: tr.sources || [], for: tr.for || "" });
+    setPostIdeas({ loading: false, error: "", list: id.list || [], for: id.for || "" });
+    if (extra) extra();
+  };
+  const removeLane = (industry, role) => {
+    if (!window.confirm(`Remove the ${role} lane from ${industry || "General"}? Saved posts stay in Threads.`)) return;
+    const roles = { ...((desks[industry] || {}).roles || {}) }; delete roles[role];
+    setDesks({ ...desks, [industry]: { ...desks[industry], roles, activeRole: "" } });
+    if (industry === postIndustry && role === postRole) switchDesk(industry, "");
+  };
   const runPostIdeas = async () => {
     if (!postIndustry.trim()) return;
     setPostIdeas({ loading: true, error: "", list: [], for: postIndustry });
     try {
-      const list = await generatePostIdeas({ niche: postNiche, industry: postIndustry, keywords: postKeywords, audience: postAudience });
+      const list = await generatePostIdeas({ niche: postNiche, industry: postIndustry, keywords: postKeywords, audience: audFull });
       setPostIdeas({ loading: false, error: "", list, for: postIndustry });
     } catch (e) {
       setPostIdeas({ loading: false, error: "Couldn't get ideas. Check connection and try again.", list: [], for: postIndustry });
@@ -1976,6 +2014,7 @@ function App() {
   const [savedThreads, setSavedThreads] = usePersisted("savedThreads", []);
   const [threadView, setThreadView] = useState(null); // null = generator, "list", or a thread id
   const [threadFilter, setThreadFilter] = useState("all");
+  const [threadInd, setThreadInd] = useState("all");
   const [activeThreadId, setActiveThreadId] = useState(null); // new content auto-saves here
   const [threadPick, setThreadPick] = useState("");
   const [threadNewTitle, setThreadNewTitle] = useState("");
@@ -2078,6 +2117,10 @@ function App() {
   // Every post written in the app so far (week anchors and day posts), newest
   // week first, so a caption can be written for one without re-pasting it.
   const [postSavedKey, setPostSavedKey] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setDesks((d) => parkLane(d)), 800);
+    return () => clearTimeout(t);
+  }, [postIndustry, postRole, postTask, postSourceText, postContext, postKeywords, postAudience, postTone, postCaptionType, postResult, postTrends.list, postIdeas.list]);
   const savedPostOptions = useMemo(() => {
     const out = [];
     savedWeeks.forEach((w) => {
@@ -2100,7 +2143,7 @@ function App() {
     setQuickCaps({ forId, text, options: [], loading: true, error: "", open: 0, copied: null });
     try {
       const result = await generatePostFromClaude({
-        task: "caption", niche: postNiche, keywords: postKeywords, captionType: postCaptionType, industry: postIndustry, audience: postAudience, tone: pickTone(),
+        task: "caption", niche: postNiche, keywords: postKeywords, captionType: postCaptionType, industry: postIndustry, audience: audFull, tone: pickTone(),
         sourceText: `This is the full text of the LinkedIn post the caption is for. Write captions that frame and promote it, not a copy of it:\n${text}`,
         contextNote: "", imageBase64: null, imageMediaType: null,
       });
@@ -2175,7 +2218,7 @@ function App() {
       const result = await generatePostFromClaude({
         task: postTask,
         industry: postIndustry,
-        audience: postAudience,
+        audience: audFull,
         tone: toneNow,
         recentOpenings: recentOpenings(),
         niche: postNiche,
@@ -2195,7 +2238,7 @@ function App() {
       setPostResult(result);
       const tid = activeThreadId && savedThreads.some((t) => t.id === activeThreadId) ? activeThreadId : null;
       if (tid) setSavedThreads((l) => l.map((t) => (t.id === tid ? { ...t, updatedAt: id } : t)));
-      setSavedPosts((list) => [{ id, savedAt: id, updatedAt: id, task: postTask, captionType: postCaptionType, niche: postNiche, industry: postIndustry, audience: postAudience, threadId: tid, used: false, result }, ...list].slice(0, HISTORY_LIMIT * 4));
+      setSavedPosts((list) => [{ id, savedAt: id, updatedAt: id, task: postTask, captionType: postCaptionType, niche: postNiche, industry: postIndustry, role: postRole, audience: audFull, threadId: tid, used: false, result }, ...list].slice(0, HISTORY_LIMIT * 4));
     } catch (e) {
       setPostError("Couldn't generate that \u2014 check connection and try again.");
     } finally {
@@ -2760,7 +2803,7 @@ function App() {
     if (!tid) {
       const title = threadNewTitle.trim() || (postResult.rewritten || "").split("\n")[0].slice(0, 60) || "Untitled thread";
       tid = Date.now();
-      setSavedThreads((l) => [{ id: tid, savedAt: tid, updatedAt: tid, title, niche: postNiche, keywords: postKeywords }, ...l]);
+      setSavedThreads((l) => [{ id: tid, savedAt: tid, updatedAt: tid, title: postIndustry && !title.startsWith(postIndustry) ? `${postIndustry}${postRole ? ` · ${postRole}` : ""}: ${title}` : title, niche: postNiche, keywords: postKeywords, industry: postIndustry, role: postRole }, ...l]);
     } else touchThread(tid);
     setSavedPosts((list) => list.map((x) => (x.id === postResult._id ? { ...x, threadId: tid, updatedAt: Date.now() } : x)));
     setActiveThreadId(tid);
@@ -2809,6 +2852,11 @@ function App() {
         setSavedPosts((l) => mergeById(l, c.savedPosts, gone));
         setSavedWeeks((l) => mergeById(l, c.savedWeeks, gone));
         setSavedThreads((l) => mergeById(l, c.savedThreads, gone));
+        if (c.desks && typeof c.desks === "object") setDesks((l) => {
+          const out = { ...l };
+          for (const [k, v] of Object.entries(c.desks)) if (!out[k] || (v.updatedAt || 0) > (out[k].updatedAt || 0)) out[k] = v;
+          return out;
+        });
         setSavedReviews((l) => mergeById(l, c.savedReviews, gone));
         setSavedDocs((l) => mergeById(l, c.savedDocs, gone).map((d) => (d.file ? d : { ...d, file: ((l.find((x) => x.id === d.id) || {}).file) || null })));
         setContentReady(true);
@@ -2824,13 +2872,13 @@ function App() {
       fetch("/api/memory?doc=content", {
         method: "PUT",
         headers: { "Content-Type": "application/json", "x-desk-key": syncKey },
-        body: JSON.stringify({ data: { savedPosts, savedWeeks, savedReviews, savedDocs: withinBudget(savedDocs), savedThreads, deletedIds } }),
+        body: JSON.stringify({ data: { savedPosts, savedWeeks, savedReviews, savedDocs: withinBudget(savedDocs), savedThreads, desks, deletedIds } }),
       })
         .then(async (r) => { if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || `Sync failed (${r.status})`); } setContentStatus("saved"); })
         .catch((e) => setContentStatus(e.message));
     }, 1500);
     return () => clearTimeout(t);
-  }, [savedPosts, savedWeeks, savedReviews, savedDocs, savedThreads, deletedIds, contentReady]);
+  }, [savedPosts, savedWeeks, savedReviews, savedDocs, savedThreads, desks, deletedIds, contentReady]);
 
   // Original Word files are large; keep the cloud payload under the server's
   // request limit by sending the newest files first and leaving out the rest.
@@ -2993,9 +3041,23 @@ function App() {
                     <div style={{ background: "#EEE8DA", borderRadius: 6, padding: 20, fontSize: 14, color: "#5A5142" }}>
                       No threads yet. Generate a post, caption or bulletin, then use <b>Save to thread</b> under the result to start one.
                     </div>
-                  ) : (
+                  ) : (<>
+                    {(() => {
+                      const tInd = (t) => t.industry || (savedPosts.find((x) => x.threadId === t.id && x.industry) || {}).industry || "";
+                      const inds = [...new Set(savedThreads.map(tInd))].filter(Boolean);
+                      return inds.length > 0 && (
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+                          {["all", ...inds].map((id) => (
+                            <button key={id} onClick={() => setThreadInd(id)} aria-pressed={threadInd === id} style={{
+                              padding: "7px 12px", borderRadius: 4, fontFamily: "'Courier New', monospace", fontSize: 12, cursor: "pointer",
+                              border: `1px solid ${threadInd === id ? INK : "#8A8272"}`, background: threadInd === id ? INK : "transparent", color: threadInd === id ? PAPER : "#5A5142",
+                            }}>{id === "all" ? "All industries" : `${id} · ${savedThreads.filter((t) => tInd(t) === id).length}`}</button>
+                          ))}
+                        </div>
+                      );
+                    })()}
                     <div style={{ background: "#FBF9F4", border: "1px solid #D8D0BC", borderRadius: 6 }}>
-                      {[...savedThreads].sort((a, b) => (b.updatedAt || b.id) - (a.updatedAt || a.id)).map((t, i) => {
+                      {[...savedThreads].filter((t) => threadInd === "all" || (t.industry || (savedPosts.find((x) => x.threadId === t.id && x.industry) || {}).industry || "") === threadInd).sort((a, b) => (b.updatedAt || b.id) - (a.updatedAt || a.id)).map((t, i) => {
                         const c = threadCounts(t.id);
                         return (
                           <button key={t.id} onClick={() => { setThreadFilter("all"); setThreadView(t.id); }} style={{
@@ -3020,7 +3082,7 @@ function App() {
                           </button>
                         );
                       })}
-                    </div>
+                    </div></>
                   )}
                 </div>
               )}
@@ -3150,6 +3212,53 @@ function App() {
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", gap: 14, marginBottom: 18 }}>
+                <div style={{ background: INK, borderRadius: 6, padding: 14 }}>
+                  <div style={{ fontFamily: "'Courier New', monospace", fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: "#D9C08A", marginBottom: 8 }}>YOUR DESKS</div>
+                  <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 2 }}>
+                    {[...new Set([postIndustry, ...Object.keys(desks).sort((a, b) => (desks[b].updatedAt || 0) - (desks[a].updatedAt || 0))])].map((ind) => {
+                      const on = ind === postIndustry;
+                      const posts = savedPosts.filter((x) => (x.industry || "") === ind);
+                      const unused = posts.filter((x) => !x.used).length;
+                      return (
+                        <button key={ind || "_general"} onClick={() => !on && switchDesk(ind)} aria-pressed={on} style={{
+                          flex: "none", minHeight: 44, padding: "6px 12px", borderRadius: 6, textAlign: "left", cursor: on ? "default" : "pointer",
+                          border: `1px solid ${on ? "#F3E3B8" : BRASS}`, background: on ? "#F3E3B8" : "transparent", color: on ? INK : PAPER,
+                          fontFamily: "'Courier New', monospace", fontSize: 12, fontWeight: on ? 700 : 400,
+                        }}>{ind || "General"}<br /><span style={{ fontWeight: 400, color: on ? "#5A5142" : "#D9C08A" }}>{on ? "Open now" : `${posts.length} saved · ${unused} unused`}</span></button>
+                      );
+                    })}
+                    {addingDesk ? (
+                      <select autoFocus value="" onChange={(e) => { setAddingDesk(false); if (e.target.value) switchDesk(e.target.value, ""); }} onBlur={() => setAddingDesk(false)} style={{ ...selectStyle, width: "auto", flex: "none" }} aria-label="New industry desk">
+                        <option value="">Pick an industry...</option>
+                        {INDUSTRIES.filter((x) => !desks[x] && x !== postIndustry).map((x) => <option key={x} value={x}>{x}</option>)}
+                      </select>
+                    ) : (
+                      <button onClick={() => setAddingDesk(true)} style={{ flex: "none", minHeight: 44, padding: "6px 12px", borderRadius: 6, border: "1px dashed #8A8272", background: "transparent", color: PAPER, fontFamily: "'Courier New', monospace", fontSize: 12, cursor: "pointer" }}>+ Industry</button>
+                    )}
+                  </div>
+                  <div style={{ fontFamily: "'Courier New', monospace", fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: "#D9C08A", margin: "12px 0 8px" }}>ROLES IN {(postIndustry || "General").toUpperCase()}</div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                    {[...new Set(["", ...Object.keys((desks[postIndustry] || {}).roles || {}), postRole])].map((r) => {
+                      const on = r === postRole;
+                      const lane = ((desks[postIndustry] || {}).roles || {})[r] || {};
+                      return (
+                        <span key={r || "_all"} style={{ display: "inline-flex" }}>
+                          <button onClick={() => !on && switchDesk(postIndustry, r)} aria-pressed={on} style={{
+                            minHeight: 44, padding: "6px 12px", borderRadius: r ? "6px 0 0 6px" : 6, textAlign: "left", cursor: on ? "default" : "pointer",
+                            border: `1px solid ${on ? PAPER : "#8A8272"}`, background: on ? PAPER : "transparent", color: on ? INK : PAPER,
+                            fontFamily: "'Courier New', monospace", fontSize: 12, fontWeight: on ? 700 : 400,
+                          }}>{r || "All roles"}<br /><span style={{ fontWeight: 400, color: on ? "#5A5142" : "#B8B0A0" }}>{on ? "Open now" : lane.postResult || lane.postSourceText ? "Draft parked" : "Empty"}</span></button>
+                          {r && <button onClick={() => removeLane(postIndustry, r)} aria-label={`Remove ${r} lane`} style={{ minHeight: 44, padding: "0 8px", borderRadius: "0 6px 6px 0", border: `1px solid ${on ? PAPER : "#8A8272"}`, borderLeft: "none", background: "transparent", color: "#B8B0A0", cursor: "pointer", fontSize: 14 }}>×</button>}
+                        </span>
+                      );
+                    })}
+                    <form onSubmit={(e) => { e.preventDefault(); const r = newRole.trim(); if (r) { switchDesk(postIndustry, r); setNewRole(""); } }} style={{ display: "flex", gap: 6 }}>
+                      <input value={newRole} onChange={(e) => setNewRole(e.target.value)} placeholder="+ Role, e.g. Nurses" aria-label="Add a role" style={{ ...selectStyle, width: 150, fontSize: 13 }} />
+                      {newRole.trim() && <button type="submit" style={{ padding: "0 12px", borderRadius: 6, border: "none", background: "#6F5520", color: "#fff", fontFamily: "'Courier New', monospace", fontSize: 12, cursor: "pointer" }}>Add</button>}
+                    </form>
+                  </div>
+                  <div style={{ fontSize: 12, color: "#B8B0A0", marginTop: 8 }}>Each role keeps its own draft, tone and recent openings. Trends and ideas are shared across the desk. Switching parks this one exactly as it is.</div>
+                </div>
                 <div style={{ background: "#FBF9F4", border: "1px solid #D8D0BC", borderRadius: 6, padding: 14 }}>
                   <div style={{ fontFamily: "'Courier New', monospace", fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: "#6F5520", marginBottom: 4 }}>STEP 1 &middot; WHO IS THIS POST FOR?</div>
                   <div style={{ fontSize: 13, color: "#5A5142", marginBottom: 10 }}>Pick one industry per post. LinkedIn shows posts to people whose job titles and interests match the post's topic.</div>
@@ -3160,7 +3269,7 @@ function App() {
                       onChange={(e) => {
                         const v = e.target.value;
                         if (v === "__other") { setPostIndustryOther(true); if (INDUSTRIES.includes(postIndustry)) setPostIndustry(""); }
-                        else { setPostIndustryOther(false); setPostIndustry(v); }
+                        else { setPostIndustryOther(false); switchDesk(v); }
                       }}
                       style={{ ...selectStyle, flex: "1 1 220px", width: "auto" }}
                     >
@@ -3187,7 +3296,7 @@ function App() {
                     }}>{postTrends.loading ? "Searching the web..." : "Trends & news"}</button>
                   </div>
                   <div style={{ fontSize: 12, color: "#5A5142", marginTop: 4 }}>
-                    {postIndustry ? `This post will open by naming ${postAudience ? postAudience.toLowerCase() : "people"} in ${postIndustry} and use their job titles, tools and pain points.` : "No industry picked: the post is written for a general audience."}
+                    {postIndustry ? `This post will open by naming ${audFull ? audFull.toLowerCase() : "people"} in ${postIndustry} and use their job titles, tools and pain points.` : "No industry picked: the post is written for a general audience."}
                   </div>
                   <label style={{ ...labelStyle, marginTop: 12 }}>TONE OF VOICE</label>
                   <select value={postTone} onChange={(e) => setPostTone(e.target.value)} style={selectStyle}>
@@ -3408,6 +3517,17 @@ function App() {
 
               {postResult && (
                 <div>
+                  {postResult.rewritten && Object.keys((desks[postIndustry] || {}).roles || {}).some((r) => r && r !== postRole) && (
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
+                      <span style={{ fontFamily: "'Courier New', monospace", fontSize: 12, color: "#5A5142" }}>Same idea for another role:</span>
+                      {Object.keys(desks[postIndustry].roles).filter((r) => r && r !== postRole).map((r) => {
+                        const text = postResult.rewritten, from = postRole || "a general audience";
+                        return <button key={r} onClick={() => switchDesk(postIndustry, r, () => { setPostTask("rewrite"); setPostSourceText(text); setPostResult(null); setPostContext(`Adapt this post, first written for ${from}, for ${r} in ${postIndustry}: new callout, their job titles, situations and pain points. Keep the core idea.`); })} style={{
+                          padding: "8px 12px", border: `1px solid ${BRASS}`, background: "transparent", color: "#6F5520", borderRadius: 6, fontFamily: "'Courier New', monospace", fontSize: 12, fontWeight: 700, cursor: "pointer",
+                        }}>Rewrite for {r} ›</button>;
+                      })}
+                    </div>
+                  )}
                   <div style={{ marginBottom: 14, padding: "14px 16px", borderRadius: 6, background: INK }}>
                     <div style={{ color: BRASS, fontFamily: "'Courier New', monospace", fontSize: 11, marginBottom: 6, letterSpacing: 0.5 }}>{postTask === "caption" ? "CAPTION FOR" : "DETECTED FORMAT"}</div>
                     <div style={{ color: PAPER, fontSize: 14, fontWeight: 700, marginBottom: 8 }}>{postResult.format}{postResult._tone && TONES.find((t) => t.id === postResult._tone) ? <span style={{ color: BRASS, fontWeight: 400, fontFamily: "'Courier New', monospace", fontSize: 12 }}> &middot; {TONES.find((t) => t.id === postResult._tone).label} voice</span> : null}</div>
