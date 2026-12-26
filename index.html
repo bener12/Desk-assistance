@@ -745,6 +745,30 @@ function industryLine(industry, niche, audience) {
 TARGET INDUSTRY: ${industry}. The readers are professionals who work in ${industry}. Make every example, scenario, job title, tool, metric and pain point specific to ${industry} so they instantly recognise their own work and career in it. Keep the message tied to the writer's service (${niche}) so these readers see why they would hire them. Do not just name the industry; show you know how it works day to day.`;
 }
 
+// Live web research: current hiring trends and news for one industry.
+async function researchIndustryTrends({ niche, industry, audience }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const who = audience ? `${audience.toLowerCase()} in ${industry}` : `professionals in ${industry}`;
+  const text = `Today is ${today}. Use web search to find what is happening RIGHT NOW (last 60 days where possible) that affects the careers and job searches of ${who}: hiring and layoff news, skills employers are asking for, salary and job market data, new regulations or technology changing roles, notable company moves.
+
+Then pick the 5 findings a career services provider in the niche "${niche}" could turn into relatable LinkedIn posts for these readers. Only include facts you found in your searches; do not invent numbers.
+
+Respond ONLY with valid JSON, no markdown fences, in this exact shape:
+{"trends": [{"headline": "short headline of the trend or news", "summary": "2 sentences with the key facts and figures", "date": "when it was reported, e.g. Dec 2026", "whyItMatters": "1 sentence on what it means for ${who}'s careers", "postAngle": "1 sentence post idea that links it to their resume or job search", "sourceUrl": "the URL you got it from"}]}`;
+  const res = await fetch("/api/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 4000, web_search: true, messages: [{ role: "user", content: [{ type: "text", text }] }] }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.error) throw new Error((data.error && (data.error.message || data.error)) || `Request failed (${res.status})`);
+  const out = (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
+  const a = out.indexOf("{"), b = out.lastIndexOf("}");
+  if (a === -1 || b <= a) throw new Error("The research reply wasn't in the expected format.");
+  const parsed = JSON.parse(escapeControlChars(out.slice(a, b + 1)));
+  return { trends: (parsed.trends || []).slice(0, 5), sources: data.sources || [] };
+}
+
 async function generatePostIdeas({ niche, industry, keywords, audience }) {
   const text = `You are a LinkedIn content strategist for a service provider in the niche "${niche}". Their prospects are ${audience ? audience.toLowerCase() : "professionals"} in ${industry}. Suggest 6 post ideas that people working in ${industry} would strongly relate to (their real career moments, frustrations, wins and questions), each one leading naturally to the provider's service.
 ${keywords ? `Where it fits, the ideas should suit these keywords: ${keywords}.` : ""}
@@ -1863,6 +1887,17 @@ function App() {
   const [postIndustry, setPostIndustry] = usePersisted("postIndustry", "");
   const [postIndustryOther, setPostIndustryOther] = useState(false);
   const [postAudience, setPostAudience] = usePersisted("postAudience", "");
+  const [postTrends, setPostTrends] = useState({ loading: false, error: "", list: [], sources: [], for: "" });
+  const runTrendResearch = async () => {
+    if (!postIndustry.trim()) return;
+    setPostTrends({ loading: true, error: "", list: [], sources: [], for: postIndustry });
+    try {
+      const r = await researchIndustryTrends({ niche: postNiche, industry: postIndustry, audience: postAudience });
+      setPostTrends({ loading: false, error: r.trends.length ? "" : "No recent news found. Try again or pick a broader industry.", list: r.trends, sources: r.sources, for: postIndustry });
+    } catch (e) {
+      setPostTrends({ loading: false, error: "Couldn't research right now. Check connection and try again.", list: [], sources: [], for: postIndustry });
+    }
+  };
   const [postTone, setPostTone] = usePersisted("postTone", "surprise");
   const [lastToneUsed, setLastToneUsed] = useState("");
   // "Surprise me" picks a different voice each time; never the one just used.
@@ -3122,6 +3157,11 @@ function App() {
                       fontFamily: "'Courier New', monospace", fontSize: 12, fontWeight: 700, cursor: postIndustry.trim() ? "pointer" : "default",
                       opacity: !postIndustry.trim() || postIdeas.loading ? 0.55 : 1,
                     }}>{postIdeas.loading ? "Thinking..." : "Post ideas"}</button>
+                    <button onClick={runTrendResearch} disabled={!postIndustry.trim() || postTrends.loading} title={postIndustry.trim() ? "Searches the web for current hiring trends and news" : "Pick an industry first"} style={{
+                      padding: "9px 14px", background: INK, color: PAPER, border: "none", borderRadius: 6,
+                      fontFamily: "'Courier New', monospace", fontSize: 12, fontWeight: 700, cursor: postIndustry.trim() ? "pointer" : "default",
+                      opacity: !postIndustry.trim() || postTrends.loading ? 0.55 : 1,
+                    }}>{postTrends.loading ? "Searching the web..." : "Trends & news"}</button>
                   </div>
                   <div style={{ fontSize: 12, color: "#5A5142", marginTop: 4 }}>
                     {postIndustry ? `This post will open by naming ${postAudience ? postAudience.toLowerCase() : "people"} in ${postIndustry} and use their job titles, tools and pain points.` : "No industry picked: the post is written for a general audience."}
@@ -3134,6 +3174,45 @@ function App() {
                   <div style={{ fontSize: 12, color: "#5A5142", marginTop: 4 }}>
                     {postTone === "surprise" ? "Each post gets a new voice and structure, and avoids the openings of your last 5 posts." : (TONES.find((t) => t.id === postTone) || {}).rule}
                   </div>
+                  {postTrends.loading && <div style={{ fontFamily: "'Courier New', monospace", fontSize: 12, color: "#5A5142", marginTop: 8 }}>Searching recent news and job market reports for {postTrends.for}. This can take up to a minute...</div>}
+                  {postTrends.error && <div style={{ fontFamily: "'Courier New', monospace", fontSize: 12, color: RISK, marginTop: 6 }}>{postTrends.error}</div>}
+                  {postTrends.list.length > 0 && (
+                    <div style={{ marginTop: 10, padding: 12, background: "#EEE8DA", borderRadius: 6 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                        <span style={{ fontFamily: "'Courier New', monospace", fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: "#6F5520" }}>WHAT'S HAPPENING IN {postTrends.for.toUpperCase()}</span>
+                        <button onClick={() => setPostTrends({ loading: false, error: "", list: [], sources: [], for: "" })} style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "'Courier New', monospace", fontSize: 12, fontWeight: 700, color: "#5A5142" }}>Close</button>
+                      </div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                        {postTrends.list.map((t, k) => (
+                          <div key={k} style={{ background: "#fff", border: "1px solid #D8D0BC", borderRadius: 6, padding: "10px 12px" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline" }}>
+                              <span style={{ fontWeight: 700, fontSize: 14 }}>{t.headline}</span>
+                              {t.date && <span style={{ fontFamily: "'Courier New', monospace", fontSize: 11, color: "#5A5142", whiteSpace: "nowrap" }}>{t.date}</span>}
+                            </div>
+                            <div style={{ fontSize: 13, color: INK, marginTop: 4, lineHeight: 1.5 }}>{t.summary}</div>
+                            <div style={{ fontSize: 13, color: "#5A5142", marginTop: 4 }}><b>Why it matters:</b> {t.whyItMatters}</div>
+                            <div style={{ fontSize: 13, color: "#5A5142", marginTop: 2 }}><b>Post angle:</b> {t.postAngle}</div>
+                            <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
+                              <button onClick={() => {
+                                setPostTask("create"); setPostSourceMode("text"); setPostResult(null); setPostError("");
+                                setPostSourceText(`Industry news: ${t.headline}${t.date ? ` (${t.date})` : ""}\n${t.summary}\nWhy it matters: ${t.whyItMatters}\nPost angle: ${t.postAngle}${t.sourceUrl ? `\nSource: ${t.sourceUrl}` : ""}\n\nUse only the facts above; do not add numbers that are not in them.`);
+                              }} style={{ padding: "6px 12px", background: "#6F5520", color: "#fff", border: "none", borderRadius: 6, fontFamily: "'Courier New', monospace", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Write a post from this</button>
+                              {/^https?:\/\//.test(t.sourceUrl || "") && <a href={t.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ fontFamily: "'Courier New', monospace", fontSize: 12, color: "#6F5520", fontWeight: 700 }}>Read the source &rarr;</a>}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      {postTrends.sources.length > 0 && (
+                        <details style={{ marginTop: 8, fontSize: 12, color: "#5A5142" }}>
+                          <summary style={{ cursor: "pointer", fontFamily: "'Courier New', monospace" }}>All sources searched ({postTrends.sources.length})</summary>
+                          <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                            {postTrends.sources.filter((x) => /^https?:\/\//.test(x.url)).map((x) => <li key={x.url}><a href={x.url} target="_blank" rel="noopener noreferrer" style={{ color: "#6F5520" }}>{x.title}</a>{x.page_age ? ` \u00b7 ${x.page_age}` : ""}</li>)}
+                          </ul>
+                        </details>
+                      )}
+                      <div style={{ fontSize: 12, color: "#5A5142", marginTop: 8 }}>Found by AI web search. Open the source before posting to check the facts.</div>
+                    </div>
+                  )}
                   {postIdeas.error && <div style={{ fontFamily: "'Courier New', monospace", fontSize: 12, color: RISK, marginTop: 6 }}>{postIdeas.error}</div>}
                   {postIdeas.list.length > 0 && (
                     <div style={{ marginTop: 10, padding: 12, background: "#EEE8DA", borderRadius: 6 }}>
