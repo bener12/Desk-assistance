@@ -38,12 +38,34 @@ const POST_STYLE = `WRITING STYLE (strict):
 - Do NOT use em dashes (—) or en dashes (–), and do not use a hyphen as punctuation between clauses. Use a comma, a period, or a new sentence instead.
 - Do NOT add divider or separator lines (---, ___, ———, ━━━, ═══ or similar).
 - Do NOT start lines with a dash or hyphen as a bullet. If a list is needed, use numbers or a fitting emoji.
-- Hyphens are only allowed inside normal compound words (e.g. "follow-up", "full-time").`;
+- Hyphens are only allowed inside normal compound words (e.g. "follow-up", "full-time").
+
+LINKEDIN FORMATTING (strict):
+- Mobile-first: one idea per line, sentences short, and a blank line between every line or short group of lines. No paragraph longer than 2 lines.
+- Only the first 2-3 lines show before "...see more": put the audience callout and the hook there, each on its own line.
+- Numbered lists use keycap emoji (1\ufe0f\u20e3 2\ufe0f\u20e3 3\ufe0f\u20e3 ...), each item starting with a short heading wrapped in **double asterisks**, then 1-3 short lines under it. Show a move or change with an arrow, e.g. **Warehouse Manager \u2192 3PL Account Manager**.
+- Use **double asterisks** only for list headings or one key line; never bold whole paragraphs.
+- End with one genuine question on its own line, then 3-5 relevant hashtags on the last line.
+- Never invent statistics, percentages or survey results. Only use numbers given in the source material; otherwise make the point without a number.`;
+
+// LinkedIn has no bold, so **text** becomes Unicode bold (sans-serif) letters,
+// which paste into a post and display as bold everywhere.
+function toUnicodeBold(str) {
+  return Array.from(str).map((ch) => {
+    const c = ch.codePointAt(0);
+    if (c >= 65 && c <= 90) return String.fromCodePoint(0x1d5d4 + c - 65);
+    if (c >= 97 && c <= 122) return String.fromCodePoint(0x1d5ee + c - 97);
+    if (c >= 48 && c <= 57) return String.fromCodePoint(0x1d7ec + c - 48);
+    return ch;
+  }).join("");
+}
 
 // Safety net after generation: turns stray dash punctuation into commas and
 // drops divider lines and dash bullets the model added anyway.
 function cleanPostText(text) {
   return String(text || "")
+    .replace(/\*\*([^*\n]+?)\*\*/g, (m, inner) => toUnicodeBold(inner))
+    .replace(/__([^_\n]+?)__/g, (m, inner) => toUnicodeBold(inner))
     .split("\n")
     .filter((line) => !/^\s*([-_=~*\u2014\u2013\u2500-\u257F]\s*){3,}$/.test(line))
     .map((line) => line.replace(/^(\s*)[-\u2013\u2014]\s+/, "$1"))
