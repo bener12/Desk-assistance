@@ -761,7 +761,11 @@ Respond ONLY with valid JSON, no markdown fences, in this exact shape:
     body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 4000, web_search: true, messages: [{ role: "user", content: [{ type: "text", text }] }] }),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.error) throw new Error((data.error && (data.error.message || data.error)) || `Request failed (${res.status})`);
+  if (!res.ok || data.error) {
+    const msg = (data.error && (data.error.message || (typeof data.error === "string" ? data.error : JSON.stringify(data.error)))) || "";
+    if (res.status === 504 || res.status === 502) throw new Error(`The research took too long and the server stopped it (${res.status}). Try again, or pick a narrower industry.`);
+    throw new Error(`${msg || "Request failed"} (status ${res.status})`);
+  }
   const out = (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
   const a = out.indexOf("{"), b = out.lastIndexOf("}");
   if (a === -1 || b <= a) throw new Error("The research reply wasn't in the expected format.");
@@ -1895,7 +1899,7 @@ function App() {
       const r = await researchIndustryTrends({ niche: postNiche, industry: postIndustry, audience: postAudience });
       setPostTrends({ loading: false, error: r.trends.length ? "" : "No recent news found. Try again or pick a broader industry.", list: r.trends, sources: r.sources, for: postIndustry });
     } catch (e) {
-      setPostTrends({ loading: false, error: "Couldn't research right now. Check connection and try again.", list: [], sources: [], for: postIndustry });
+      setPostTrends({ loading: false, error: `Couldn't research right now: ${e.message || "unknown error"}`, list: [], sources: [], for: postIndustry });
     }
   };
   const [postTone, setPostTone] = usePersisted("postTone", "surprise");

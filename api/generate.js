@@ -31,7 +31,7 @@ export default async function handler(req, res) {
     };
     if (system) payload.system = system;
     // Only the hosted web search tool may be switched on from the browser.
-    if (web_search) payload.tools = [{ type: "web_search_20260318", name: "web_search", max_uses: 6 }];
+    if (web_search) payload.tools = [{ type: "web_search_20260318", name: "web_search", max_uses: 5 }];
 
     const send = () => fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
@@ -45,6 +45,13 @@ export default async function handler(req, res) {
 
     let upstream = await send();
     let data = await upstream.json().catch(() => ({}));
+    // If the account or model doesn't accept the newer search tool, retry once
+    // with the basic web search tool before giving up.
+    if (web_search && upstream.status === 400 && /web_search|tool/i.test(JSON.stringify(data.error || ""))) {
+      payload.tools = [{ type: "web_search_20250305", name: "web_search", max_uses: 5 }];
+      upstream = await send();
+      data = await upstream.json().catch(() => ({}));
+    }
     // Web search can pause a long turn; continue it a few times, and collect
     // every source the search returned so the page can show where facts came from.
     const sources = [];
