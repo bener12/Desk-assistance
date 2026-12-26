@@ -1,8 +1,10 @@
+import { requireAuth } from "./_auth.js";
+
 // Cloud sync for the Memory tab, backed by the Supabase table public.desk_memory.
 // Env vars (Vercel → Settings → Environment Variables):
 //   SUPABASE_URL               e.g. https://xxxx.supabase.co
 //   SUPABASE_SERVICE_ROLE_KEY  server-only key; RLS blocks every other role
-//   DESK_MEMORY_KEY            passcode you type once in the Memory tab
+//   DESK_ADMIN_PASSWORD        the login password (see api/login.js)
 // GET  /api/memory  -> { data, updated_at }
 // PUT  /api/memory  body { data } -> { updated_at }
 // Add ?doc=content for the saved posts, weekly plans and resume reviews,
@@ -11,13 +13,10 @@
 const ROWS = { memory: "default", content: "content" };
 
 export default async function handler(req, res) {
-  const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, DESK_MEMORY_KEY } = process.env;
-  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !DESK_MEMORY_KEY) {
+  if (!requireAuth(req, res)) return;
+  const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = process.env;
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
     res.status(500).json({ error: "Cloud memory is not configured on the server." });
-    return;
-  }
-  if (req.headers["x-desk-key"] !== DESK_MEMORY_KEY) {
-    res.status(401).json({ error: "Wrong passcode." });
     return;
   }
 

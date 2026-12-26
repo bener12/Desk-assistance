@@ -1,3 +1,5 @@
+import { requireAuth } from "./_auth.js";
+
 // Vercel serverless function that proxies requests to the Anthropic Messages API.
 // The API key stays server-side (set ANTHROPIC_API_KEY in the Vercel project's
 // Environment Variables) so it is never exposed to the browser, and this also
@@ -8,6 +10,7 @@ export default async function handler(req, res) {
     res.status(405).json({ error: "Method not allowed" });
     return;
   }
+  if (!requireAuth(req, res)) return;
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {

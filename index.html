@@ -1892,7 +1892,10 @@ function App() {
   const [memory, setMemory] = usePersisted("memory", EMPTY_MEMORY);
   const [newNote, setNewNote] = useState("");
   const [memMsg, setMemMsg] = useState("");
-  const [syncKey, setSyncKey] = usePersisted("syncKey", "");
+  // The whole app sits behind the admin login, so cloud sync is always on.
+  // (The old per-browser passcode is no longer used and is wiped.)
+  const [syncKey, setSyncKey] = useState("session");
+  useEffect(() => { try { localStorage.removeItem("leaddesk:syncKey"); } catch (e) {} }, []);
   const [syncKeyInput, setSyncKeyInput] = useState("");
   const [syncStatus, setSyncStatus] = useState(""); // "", "loading", "saving", "saved", or an error message
   const [syncReady, setSyncReady] = useState(false);
@@ -2848,13 +2851,7 @@ function App() {
           {contentStatus === "loading" ? "Connecting to cloud..." : contentStatus === "saving" ? "Saving to cloud..." : contentStatus === "saved" ? "✓ Saved to cloud (Supabase) — your posts, weeks and reviews are on every device." : `Cloud save problem: ${contentStatus || "not connected yet"}`}
         </span>
       ) : (
-        <div>
-          <div style={{ color: RISK, marginBottom: 8 }}>Not saving to the cloud yet — posts are only in this browser. Enter your passcode to save everything to Supabase.</div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <input type="password" value={syncKeyInput} onChange={(e) => setSyncKeyInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && syncKeyInput.trim() && (setSyncKey(syncKeyInput.trim()), setSyncKeyInput(""))} placeholder="Cloud passcode (same as Memory)" style={{ ...selectStyle, flex: 1, fontSize: 13 }} />
-            <button onClick={() => { if (syncKeyInput.trim()) { setSyncKey(syncKeyInput.trim()); setSyncKeyInput(""); } }} style={{ padding: "8px 14px", background: INK, color: PAPER, border: "none", borderRadius: 6, cursor: "pointer", fontFamily: "'Courier New', monospace", fontSize: 12 }}>Connect</button>
-          </div>
-        </div>
+        null
       )}
     </div>
   );
@@ -3958,7 +3955,64 @@ function App() {
   );
 }
 
-ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+// Login gate: nothing in the app (tools, AI, saved data) works until the
+// admin password is entered. The server keeps the session in a secure cookie.
+const _fetch = window.fetch.bind(window);
+window.fetch = async (...args) => {
+  const r = await _fetch(...args);
+  const url = String(args[0] && args[0].url ? args[0].url : args[0]);
+  if (r.status === 401 && url.startsWith("/api/") && !url.startsWith("/api/login")) window.dispatchEvent(new Event("desk-logged-out"));
+  return r;
+};
+
+function LoginGate() {
+  const [state, setState] = useState("checking"); // checking | in | out
+  const [pw, setPw] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    _fetch("/api/session", { cache: "no-store" }).then((r) => r.json()).then((d) => setState(d.authed ? "in" : "out")).catch(() => setState("out"));
+    const out = () => setState("out");
+    window.addEventListener("desk-logged-out", out);
+    return () => window.removeEventListener("desk-logged-out", out);
+  }, []);
+  const login = async (e) => {
+    e.preventDefault();
+    if (!pw) return;
+    setBusy(true); setErr("");
+    try {
+      const r = await _fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pw }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "Login failed.");
+      setPw(""); setState("in");
+    } catch (e2) { setErr(e2.message); } finally { setBusy(false); }
+  };
+  const logout = async () => { await _fetch("/api/logout", { method: "POST" }).catch(() => {}); setState("out"); };
+
+  if (state === "checking") return <div style={{ background: INK, minHeight: "100vh" }} />;
+  if (state === "out") return (
+    <div style={{ background: INK, minHeight: "100vh", display: "grid", placeItems: "center", padding: 16, fontFamily: "Georgia, 'Iowan Old Style', serif" }}>
+      <form onSubmit={login} style={{ background: PAPER, borderRadius: 8, padding: 28, width: "100%", maxWidth: 360, borderTop: `3px solid ${BRASS}` }}>
+        <h1 style={{ margin: "0 0 4px", fontSize: 24, color: INK }}>Desk Assistance</h1>
+        <p style={{ margin: "0 0 18px", fontSize: 13, color: "#5A5142", fontFamily: "'Courier New', monospace" }}>Administrator login</p>
+        <label style={{ display: "block", fontSize: 12, color: "#5A5142", fontFamily: "'Courier New', monospace", marginBottom: 4 }} htmlFor="desk-pw">PASSWORD</label>
+        <input id="desk-pw" type="password" autoFocus autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)}
+          style={{ width: "100%", boxSizing: "border-box", padding: "10px 12px", borderRadius: 4, border: "1px solid #8A8272", fontSize: 15, background: "#fff", color: INK }} />
+        {err && <div role="alert" style={{ color: RISK, fontSize: 13, marginTop: 8, fontFamily: "'Courier New', monospace" }}>{err}</div>}
+        <button type="submit" disabled={busy || !pw} style={{ marginTop: 16, width: "100%", padding: "11px 16px", background: INK, color: PAPER, border: "none", borderRadius: 6, fontFamily: "'Courier New', monospace", fontSize: 14, fontWeight: 700, cursor: busy ? "default" : "pointer", opacity: busy || !pw ? 0.6 : 1 }}>{busy ? "Checking..." : "Log in"}</button>
+        <p style={{ margin: "14px 0 0", fontSize: 12, color: "#5A5142" }}>You stay logged in on this device for 90 days.</p>
+      </form>
+    </div>
+  );
+  return (
+    <>
+      <App />
+      <button onClick={logout} style={{ position: "fixed", right: 12, bottom: 12, padding: "6px 12px", background: "rgba(30,37,48,0.85)", color: PAPER, border: `1px solid ${BRASS}`, borderRadius: 6, fontFamily: "'Courier New', monospace", fontSize: 12, cursor: "pointer", zIndex: 50 }}>Log out</button>
+    </>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<LoginGate />);
 </script>
 </body>
 </html>
