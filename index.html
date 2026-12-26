@@ -242,6 +242,12 @@ const HISTORY_LIMIT = 50;
 
 // Merges two saved lists by id (newest edit wins) and drops anything deleted
 // on either device, so syncing never loses work from one side.
+// "post:123" -> 123 (the item's own id inside the app).
+function rawItemId(rowId) {
+  const v = String(rowId).slice(String(rowId).indexOf(":") + 1);
+  return /^\d+$/.test(v) ? Number(v) : v;
+}
+
 function mergeById(a, b, deleted) {
   const gone = new Set(deleted || []);
   const stamp = (x) => x.updatedAt || x.savedAt || x.id || 0;
@@ -2837,60 +2843,89 @@ function App() {
   // Uses the same passcode as Memory. On connect, cloud and device copies are
   // merged (nothing is dropped); after that every change is saved back.
   const [contentReady, setContentReady] = useState(false);
+  const itemsSent = useRef(new Map()); // row id -> JSON last saved to the cloud
   const [contentStatus, setContentStatus] = useState("");
   useEffect(() => {
     if (!syncKey) { setContentReady(false); setContentStatus(""); return; }
     let cancelled = false;
     setContentStatus("loading");
-    fetch("/api/memory?doc=content", { headers: { "x-desk-key": syncKey } })
+    fetch("/api/items", { cache: "no-store" })
       .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || `Sync failed (${r.status})`); return d; })
       .then((d) => {
         if (cancelled) return;
-        const c = d.data || {};
-        const gone = [...new Set([...(c.deletedIds || []), ...deletedIds])];
+        // One row per item: rebuild each list from the rows, newest copy wins.
+        const by = { post: [], week: [], review: [], doc: [], thread: [] };
+        const cloudDesks = {};
+        const goneCloud = [];
+        const sent = new Map();
+        for (const row of d.items || []) {
+          if (row.deleted) { goneCloud.push(rawItemId(row.id)); sent.set(row.id, "deleted"); continue; }
+          if (!row.data) continue;
+          sent.set(row.id, JSON.stringify(row.data));
+          if (row.kind === "desk") cloudDesks[row.data.industry || ""] = row.data.desk;
+          else if (by[row.kind]) by[row.kind].push(row.data);
+        }
+        itemsSent.current = sent;
+        const gone = [...new Set([...goneCloud, ...deletedIds])];
         setDeletedIds(gone);
-        setSavedPosts((l) => mergeById(l, c.savedPosts, gone));
-        setSavedWeeks((l) => mergeById(l, c.savedWeeks, gone));
-        setSavedThreads((l) => mergeById(l, c.savedThreads, gone));
-        if (c.desks && typeof c.desks === "object") setDesks((l) => {
+        setSavedPosts((l) => mergeById(l, by.post, gone));
+        setSavedWeeks((l) => mergeById(l, by.week, gone));
+        setSavedThreads((l) => mergeById(l, by.thread, gone));
+        setSavedReviews((l) => mergeById(l, by.review, gone));
+        setSavedDocs((l) => mergeById(l, by.doc, gone).map((x) => (x.file ? x : { ...x, file: ((l.find((y) => y.id === x.id) || {}).file) || null })));
+        setDesks((l) => {
           const out = { ...l };
-          for (const [k, v] of Object.entries(c.desks)) if (!out[k] || (v.updatedAt || 0) > (out[k].updatedAt || 0)) out[k] = v;
+          for (const [k, v] of Object.entries(cloudDesks)) if (v && (!out[k] || (v.updatedAt || 0) > (out[k].updatedAt || 0))) out[k] = v;
           return out;
         });
-        setSavedReviews((l) => mergeById(l, c.savedReviews, gone));
-        setSavedDocs((l) => mergeById(l, c.savedDocs, gone).map((d) => (d.file ? d : { ...d, file: ((l.find((x) => x.id === d.id) || {}).file) || null })));
         setContentReady(true);
+        setContentStatus("saved");
       })
       .catch((e) => { if (!cancelled) { setContentReady(false); setContentStatus(e.message); } });
     return () => { cancelled = true; };
   }, [syncKey]);
 
+  // Save only the items that changed since the last save.
   useEffect(() => {
     if (!syncKey || !contentReady) return;
-    setContentStatus("saving");
-    const t = setTimeout(() => {
-      fetch("/api/memory?doc=content", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json", "x-desk-key": syncKey },
-        body: JSON.stringify({ data: { savedPosts, savedWeeks, savedReviews, savedDocs: withinBudget(savedDocs), savedThreads, desks, deletedIds } }),
-      })
-        .then(async (r) => { if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || `Sync failed (${r.status})`); } setContentStatus("saved"); })
-        .catch((e) => setContentStatus(e.message));
+    const t = setTimeout(async () => {
+      const cur = new Map();
+      const add = (kind, x) => { if (x && x.id != null) cur.set(`${kind}:${x.id}`, { kind, data: x }); };
+      savedPosts.forEach((x) => add("post", x));
+      savedWeeks.forEach((x) => add("week", x));
+      savedReviews.forEach((x) => add("review", x));
+      savedThreads.forEach((x) => add("thread", x));
+      savedDocs.forEach((x) => add("doc", x.file && x.file.b64 && x.file.b64.length > 3000000 ? { ...x, file: null } : x));
+      Object.entries(desks).forEach(([k, v]) => cur.set(`desk:${k}`, { kind: "desk", data: { industry: k, desk: v } }));
+      const sent = itemsSent.current;
+      const gone = new Set(deletedIds.map(String));
+      const changes = [];
+      for (const [id, it] of cur) {
+        const json = JSON.stringify(it.data);
+        if (sent.get(id) !== json) changes.push({ id, kind: it.kind, data: it.data, _json: json });
+      }
+      for (const [id, v] of sent) if (v !== "deleted" && !cur.has(id) && gone.has(String(rawItemId(id)))) changes.push({ id, kind: id.split(":")[0], deleted: true, _json: "deleted" });
+      if (!changes.length) { setContentStatus("saved"); return; }
+      setContentStatus("saving");
+      try {
+        let batch = [], size = 0;
+        const flush = async () => {
+          if (!batch.length) return;
+          const r = await fetch("/api/items", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: batch.map(({ _json, ...x }) => x) }) });
+          if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || `Sync failed (${r.status})`); }
+          batch.forEach((x) => sent.set(x.id, x._json));
+          batch = []; size = 0;
+        };
+        for (const c of changes) {
+          if (batch.length && (size + c._json.length > 3000000 || batch.length >= 400)) await flush();
+          batch.push(c); size += c._json.length;
+        }
+        await flush();
+        setContentStatus("saved");
+      } catch (e) { setContentStatus(e.message); }
     }, 1500);
     return () => clearTimeout(t);
   }, [savedPosts, savedWeeks, savedReviews, savedDocs, savedThreads, desks, deletedIds, contentReady]);
-
-  // Original Word files are large; keep the cloud payload under the server's
-  // request limit by sending the newest files first and leaving out the rest.
-  function withinBudget(docs) {
-    let left = 3000000;
-    return docs.map((d) => {
-      if (!d.file) return d;
-      const size = d.file.b64.length;
-      if (size <= left) { left -= size; return d; }
-      return { ...d, file: null };
-    });
-  }
 
   const cloudBanner = (
     <div style={{ background: "#fff", border: `1px solid ${syncKey && contentStatus === "saved" ? SAFE : "#D8D0BC"}`, borderRadius: 6, padding: "10px 14px", marginBottom: 14, fontSize: 12.5, fontFamily: "'Courier New', monospace" }}>
